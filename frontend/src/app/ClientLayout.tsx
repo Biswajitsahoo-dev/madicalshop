@@ -161,11 +161,16 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
               <Menu className="w-5 h-5" />
             </button>
 
-            {/* Current Active Store Badge */}
-            <div className="hidden sm:flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 rounded-lg text-xs font-medium">
-              <StoreIcon className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-              <span className="truncate max-w-[220px]">{store?.name || 'MediCare Flagship Store'}</span>
-              <span className="text-emerald-500 font-mono flex-shrink-0">({store?.branchCode || 'MAIN'})</span>
+            {/* Welcome Greeting + Current Active Store Badge */}
+            <div className="flex items-center gap-3">
+              <span className="hidden lg:inline-block text-sm font-bold text-slate-900 tracking-tight">
+                Welcome, {user?.name?.split(' ')[0] || 'Admin'}
+              </span>
+              <div className="hidden sm:flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 rounded-xl text-xs font-medium">
+                <StoreIcon className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                <span className="truncate max-w-[220px]">{store?.name || 'MediCare Flagship Store'}</span>
+                <span className="text-emerald-500 font-mono flex-shrink-0">({store?.branchCode || 'MAIN'})</span>
+              </div>
             </div>
           </div>
 

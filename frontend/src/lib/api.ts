@@ -430,29 +430,59 @@ class ApiClient {
   }
 
   async createMedicine(data: Partial<Medicine>): Promise<Medicine> {
+    const payload: Record<string, any> = {
+      name: data.name?.trim() || '',
+      genericName: data.genericName?.trim() || '',
+      brandName: data.brandName?.trim() || data.name?.trim() || '',
+      manufacturer: data.manufacturer?.trim() || '',
+      dosageForm: data.dosageForm || 'Tablet',
+      strength: data.strength?.trim() || 'Standard',
+      packSize: data.packSize?.trim() || '',
+      hsnCode: data.hsnCode?.trim() || '',
+      gstRate: Number(data.gstRate ?? 12),
+      prescriptionRequired: Boolean(data.prescriptionRequired),
+      prescriptionType: data.prescriptionType || 'OTC',
+      reorderLevel: Number(data.reorderLevel ?? 10),
+    };
+    if (data.barcode?.trim()) {
+      payload.barcode = data.barcode.trim();
+    }
+    if (data.rackLocation?.trim()) {
+      payload.rackLocation = data.rackLocation.trim();
+    }
+    if ((data as any).categoryId) {
+      payload.categoryId = (data as any).categoryId;
+    }
+
     try {
       return await this.request<Medicine>('/medicines', {
         method: 'POST',
-        body: JSON.stringify(data),
+        body: JSON.stringify(payload),
       });
-    } catch {
+    } catch (err: any) {
+      // If backend responded with a validation/conflict error, propagate it so the UI displays it
+      if (this.isBackendOnline) {
+        throw err;
+      }
+
       const list = this.getLocalData<Medicine[]>('medicare_medicines', INITIAL_MEDICINES);
       const newMed: Medicine = {
         id: `med-${Date.now()}`,
-        name: data.name || '',
-        genericName: data.genericName || '',
-        brandName: data.brandName || '',
-        manufacturer: data.manufacturer || '',
+        name: payload.name,
+        genericName: payload.genericName,
+        brandName: payload.brandName,
+        manufacturer: payload.manufacturer,
         category: data.category || 'General',
-        dosageForm: data.dosageForm || 'Tablet',
-        strength: data.strength || '',
-        packSize: data.packSize || '10 Tablets / Strip',
-        hsnCode: data.hsnCode || '30049099',
-        gstRate: data.gstRate ?? 12,
-        prescriptionRequired: Boolean(data.prescriptionRequired),
-        prescriptionType: data.prescriptionType || 'OTC',
-        reorderLevel: data.reorderLevel || 20,
-        rackLocation: data.rackLocation || '',
+        dosageForm: payload.dosageForm,
+        strength: payload.strength,
+        packSize: payload.packSize,
+        barcode: payload.barcode,
+        hsnCode: payload.hsnCode,
+        gstRate: payload.gstRate,
+        prescriptionRequired: payload.prescriptionRequired,
+        prescriptionType: payload.prescriptionType,
+        reorderLevel: payload.reorderLevel,
+        rackLocation: payload.rackLocation || '',
         isActive: true,
         totalStock: 0,
         createdAt: new Date().toISOString(),

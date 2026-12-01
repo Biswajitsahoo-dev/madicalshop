@@ -34,10 +34,10 @@ export class CreateMedicineDto {
   @IsNotEmpty()
   genericName: string;
 
-  @ApiProperty({ example: 'Augmentin' })
+  @ApiPropertyOptional({ example: 'Augmentin' })
   @IsString()
-  @IsNotEmpty()
-  brandName: string;
+  @IsOptional()
+  brandName?: string;
 
   @ApiProperty({ example: 'GlaxoSmithKline Pharmaceuticals Ltd' })
   @IsString()
@@ -59,20 +59,20 @@ export class CreateMedicineDto {
   @IsNotEmpty()
   strength: string;
 
-  @ApiProperty({ example: '10 Tablets / Strip' })
+  @ApiPropertyOptional({ example: '10 Tablets / Strip' })
   @IsString()
-  @IsNotEmpty()
-  packSize: string;
+  @IsOptional()
+  packSize?: string;
 
   @ApiPropertyOptional({ example: '8901234567890' })
   @IsString()
   @IsOptional()
   barcode?: string;
 
-  @ApiProperty({ example: '30049099' })
+  @ApiPropertyOptional({ example: '30049099' })
   @IsString()
-  @IsNotEmpty()
-  hsnCode: string;
+  @IsOptional()
+  hsnCode?: string;
 
   @ApiProperty({ example: 12.0 })
   @IsNumber()

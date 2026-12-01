@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Pill, Search, Plus, Filter, AlertCircle, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { Pill, Search, Plus, Filter, AlertCircle, ShieldAlert, CheckCircle2, ChevronDown, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Medicine, PrescriptionType } from '@/types';
 
@@ -13,22 +13,25 @@ export default function MedicinesPage() {
 
   // New Medicine Modal State
   const [modalOpen, setModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const initialFormState = {
     name: '',
     genericName: '',
     brandName: '',
     manufacturer: '',
     dosageForm: 'Tablet',
     strength: '500mg',
-    packSize: '10 Tablets / Strip',
-    hsnCode: '30049099',
+    packSize: '',
+    hsnCode: '',
     gstRate: 12,
     prescriptionRequired: false,
     prescriptionType: 'OTC' as PrescriptionType,
     barcode: '',
     reorderLevel: 10,
     rackLocation: '',
-  });
+  };
+  const [formData, setFormData] = useState(initialFormState);
 
   const loadMedicines = async () => {
     setLoading(true);
@@ -55,12 +58,22 @@ export default function MedicinesPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    setSaving(true);
     try {
-      await api.createMedicine(formData as any);
+      await api.createMedicine({
+        ...formData,
+        brandName: formData.brandName.trim() || formData.name.trim(),
+        barcode: formData.barcode.trim() || undefined,
+      } as any);
       setModalOpen(false);
-      loadMedicines();
-    } catch (err) {
-      console.error(err);
+      setFormData(initialFormState);
+      await loadMedicines();
+    } catch (err: any) {
+      console.error('Failed to save medicine:', err);
+      setFormError(err?.message || 'Failed to save medicine. Please check all fields.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -150,11 +163,13 @@ export default function MedicinesPage() {
                     <td className="py-3 px-4">
                       <p className="font-bold text-slate-900">{m.name}</p>
                       <p className="text-[10px] text-slate-500">{m.genericName}</p>
-                      <span className="text-[10px] text-slate-400">{m.dosageForm} • {m.packSize}</span>
+                      <span className="text-[10px] text-slate-400">
+                        {m.packSize ? `${m.dosageForm} • ${m.packSize}` : m.dosageForm}
+                      </span>
                     </td>
                     <td className="py-3 px-4 text-slate-700 font-medium">{m.manufacturer}</td>
                     <td className="py-3 px-4">
-                      <p className="font-mono text-slate-700">{m.hsnCode || '30049099'}</p>
+                      <p className="font-mono text-slate-700">{m.hsnCode || '—'}</p>
                       <span className="text-[10px] font-bold text-slate-500">{m.gstRate}% GST</span>
                     </td>
                     <td className="py-3 px-4">
@@ -184,152 +199,177 @@ export default function MedicinesPage() {
 
       {/* Add Medicine Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-xl p-6 space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 !mt-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl p-6 space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Pill className="w-4 h-4 text-emerald-600" /> Add Medicine Master Entry
+                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <Pill className="w-4 h-4" />
+                </div>
+                <span>Add Medicine Master Entry</span>
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold">
-                ×
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreate} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleCreate} className="space-y-4 text-xs">
+              {formError && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Brand Name *</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Brand Name *</label>
                   <input
                     type="text"
                     required
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     placeholder="e.g. Augmentin 625 Duo"
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Generic / Composition *</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Generic / Composition *</label>
                   <input
                     type="text"
                     required
                     value={formData.genericName}
                     onChange={(e) => setFormData({ ...formData, genericName: e.target.value })}
                     placeholder="e.g. Amoxycillin + Clavulanic Acid"
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Manufacturer *</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Manufacturer *</label>
                   <input
                     type="text"
                     required
                     value={formData.manufacturer}
                     onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })}
                     placeholder="e.g. GlaxoSmithKline"
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Barcode (EAN/UPC)</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Barcode (EAN/UPC)</label>
                   <input
                     type="text"
                     value={formData.barcode}
                     onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
                     placeholder="e.g. 890123456001"
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Dosage Form</label>
-                  <select
-                    value={formData.dosageForm}
-                    onChange={(e) => setFormData({ ...formData, dosageForm: e.target.value })}
-                    className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
-                  >
-                    <option value="Tablet">Tablet</option>
-                    <option value="Capsule">Capsule</option>
-                    <option value="Syrup">Syrup</option>
-                    <option value="Injection">Injection</option>
-                    <option value="Ointment">Ointment</option>
-                    <option value="Drops">Drops</option>
-                  </select>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Dosage Form</label>
+                  <div className="relative">
+                    <select
+                      value={formData.dosageForm}
+                      onChange={(e) => setFormData({ ...formData, dosageForm: e.target.value })}
+                      className="w-full h-9 pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
+                    >
+                      <option value="Tablet">Tablet</option>
+                      <option value="Capsule">Capsule</option>
+                      <option value="Syrup">Syrup</option>
+                      <option value="Injection">Injection</option>
+                      <option value="Ointment">Ointment</option>
+                      <option value="Drops">Drops</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Pack Size</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Pack Size (Optional)</label>
                   <input
                     type="text"
                     value={formData.packSize}
                     onChange={(e) => setFormData({ ...formData, packSize: e.target.value })}
-                    placeholder="10 Tablets / Strip"
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    placeholder="e.g. 10 Tablets / Strip"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">HSN Code</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">HSN Code (Optional)</label>
                   <input
                     type="text"
                     value={formData.hsnCode}
                     onChange={(e) => setFormData({ ...formData, hsnCode: e.target.value })}
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono"
+                    placeholder="e.g. 30049099"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">GST Rate (%)</label>
-                  <select
-                    value={formData.gstRate}
-                    onChange={(e) => setFormData({ ...formData, gstRate: Number(e.target.value) })}
-                    className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
-                  >
-                    <option value={0}>0% (Exempt)</option>
-                    <option value={5}>5%</option>
-                    <option value={12}>12% (Standard)</option>
-                    <option value={18}>18%</option>
-                  </select>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">GST Rate (%)</label>
+                  <div className="relative">
+                    <select
+                      value={formData.gstRate}
+                      onChange={(e) => setFormData({ ...formData, gstRate: Number(e.target.value) })}
+                      className="w-full h-9 pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
+                    >
+                      <option value={0}>0% (Exempt)</option>
+                      <option value={5}>5%</option>
+                      <option value={12}>12% (Standard)</option>
+                      <option value={18}>18%</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Drugs Act Schedule</label>
-                  <select
-                    value={formData.prescriptionType}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        prescriptionType: e.target.value as PrescriptionType,
-                        prescriptionRequired: e.target.value !== 'OTC',
-                      })
-                    }
-                    className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
-                  >
-                    <option value="OTC">OTC (Over the Counter)</option>
-                    <option value="SCHEDULE_H">Schedule H (Prescription)</option>
-                    <option value="SCHEDULE_H1">Schedule H1 (Controlled Register)</option>
-                    <option value="SCHEDULE_X">Schedule X (Psychotropic)</option>
-                  </select>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Drugs Act Schedule</label>
+                  <div className="relative">
+                    <select
+                      value={formData.prescriptionType}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          prescriptionType: e.target.value as PrescriptionType,
+                          prescriptionRequired: e.target.value !== 'OTC',
+                        })
+                      }
+                      className="w-full h-9 pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
+                    >
+                      <option value="OTC">OTC (Over the Counter)</option>
+                      <option value="SCHEDULE_H">Schedule H (Prescription)</option>
+                      <option value="SCHEDULE_H1">Schedule H1 (Controlled Register)</option>
+                      <option value="SCHEDULE_X">Schedule X (Psychotropic)</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50"
+                  className="h-9 px-4 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+                  disabled={saving}
+                  className="h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-60"
                 >
-                  Save Medicine
+                  {saving ? 'Saving...' : 'Save Medicine'}
                 </button>
               </div>
             </form>
