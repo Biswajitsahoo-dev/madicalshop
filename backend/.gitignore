@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Environment Variables & Secrets
+.env
+.env*.local
+.env.production
+*.pem
+*.key
+
+# Compiled outputs
+dist/
+build/
+
+# Prisma generated artifacts (except schema and migrations)
+*.sqlite
+*.sqlite-journal
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Testing & Coverage
+coverage/
+.nyc_output
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
