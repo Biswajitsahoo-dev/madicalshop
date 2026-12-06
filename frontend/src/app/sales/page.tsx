@@ -92,10 +92,10 @@ export default function SalesPage() {
                       <p className="font-semibold text-slate-800">{s.customerName}</p>
                       {s.customerPhone && <p className="text-[10px] text-slate-500">{s.customerPhone}</p>}
                     </td>
-                    <td className="py-3 px-4 text-slate-600">{s.items.length} items</td>
-                    <td className="py-3 px-4 text-right text-slate-600">{formatCurrency(s.taxableAmount)}</td>
-                    <td className="py-3 px-4 text-right text-slate-500">{formatCurrency(s.cgstTotal + s.sgstTotal)}</td>
-                    <td className="py-3 px-4 text-right font-bold text-slate-900">{formatCurrency(s.totalAmount)}</td>
+                    <td className="py-3 px-4 text-slate-600">{(s.items || []).length} items</td>
+                    <td className="py-3 px-4 text-right text-slate-600">{formatCurrency(s.taxableAmount || 0)}</td>
+                    <td className="py-3 px-4 text-right text-slate-500">{formatCurrency((s.cgstTotal || 0) + (s.sgstTotal || 0))}</td>
+                    <td className="py-3 px-4 text-right font-bold text-slate-900">{formatCurrency(s.totalAmount || 0)}</td>
                     <td className="py-3 px-4 text-center">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">{s.paymentMethod}</span>
                     </td>
@@ -152,7 +152,7 @@ export default function SalesPage() {
                     ))}
                   </tr></thead>
                   <tbody className="divide-y divide-slate-50">
-                    {selectedSale.items.map((item, i) => (
+                    {(selectedSale.items || []).map((item, i) => (
                       <tr key={i}>
                         <td className="py-2 px-2 font-semibold text-slate-800">{item.medicineName}</td>
                         <td className="py-2 px-2 font-mono text-slate-500">{item.batchNumber}</td>
@@ -160,7 +160,7 @@ export default function SalesPage() {
                         <td className="py-2 px-2">₹{item.mrp}</td>
                         <td className="py-2 px-2">{item.discountPercent}%</td>
                         <td className="py-2 px-2">{item.gstRate}%</td>
-                        <td className="py-2 px-2 font-bold">₹{item.totalAmount.toFixed(2)}</td>
+                        <td className="py-2 px-2 font-bold">₹{Number(item.totalAmount || 0).toFixed(2)}</td>
                       </tr>
                     ))}
                   </tbody>

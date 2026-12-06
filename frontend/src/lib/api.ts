@@ -510,10 +510,60 @@ class ApiClient {
     }
   }
 
+  async deleteMedicine(id: string): Promise<{ deleted: boolean; id: string }> {
+    try {
+      return await this.request<{ deleted: boolean; id: string }>(`/medicines/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
+      const list = this.getLocalData<Medicine[]>('medicare_medicines', INITIAL_MEDICINES);
+      const filtered = list.filter(m => m.id !== id);
+      this.setLocalData('medicare_medicines', filtered);
+      return { deleted: true, id };
+    }
+  }
+
   // --- Inventory & Batches ---
+  private mapInventoryItemToBatch(item: any): Batch {
+    if (item && item.batch && typeof item.batch === 'object') {
+      return {
+        id: item.batch.id || item.batchId || item.id,
+        medicineId: item.medicineId || item.medicine?.id || '',
+        medicineName: item.medicine?.name || '',
+        genericName: item.medicine?.genericName || '',
+        batchNumber: item.batch.batchNumber || '',
+        expiryDate: item.batch.expiryDate
+          ? new Date(item.batch.expiryDate).toISOString().slice(0, 10)
+          : '',
+        mrp: Number(item.batch.mrp ?? 0),
+        purchasePrice: Number(item.batch.purchasePrice ?? 0),
+        sellingPrice: Number(item.batch.sellingPrice ?? item.batch.mrp ?? 0),
+        quantity: Number(item.quantity ?? 0),
+        initialQuantity: Number(item.quantity ?? 0),
+        gstRate: Number(item.batch.gstRate ?? item.medicine?.gstRate ?? 12),
+        supplierId: item.batch.supplierId || '',
+        supplierName: item.batch.supplier?.name || '',
+        status: item.batch.status || 'NORMAL',
+      };
+    }
+    return {
+      ...item,
+      mrp: Number(item?.mrp ?? 0),
+      purchasePrice: Number(item?.purchasePrice ?? 0),
+      sellingPrice: Number(item?.sellingPrice ?? item?.mrp ?? 0),
+      quantity: Number(item?.quantity ?? 0),
+      gstRate: Number(item?.gstRate ?? 12),
+    };
+  }
+
   async getInventory(): Promise<Batch[]> {
     try {
-      return await this.request<Batch[]>('/inventory');
+      const res = await this.request<any[]>('/inventory');
+      const list = Array.isArray(res) ? res : [];
+      return list.map((item) => this.mapInventoryItemToBatch(item));
     } catch {
       return this.getLocalData<Batch[]>('medicare_batches', INITIAL_BATCHES);
     }
@@ -691,12 +741,42 @@ class ApiClient {
   }
 
   async createPurchase(purchase: Partial<PurchaseInvoice>): Promise<PurchaseInvoice> {
+    const cleanPayload: Record<string, any> = {
+      ...(purchase.supplierId ? { supplierId: purchase.supplierId } : {}),
+      ...(purchase.supplierName ? { supplierName: purchase.supplierName } : {}),
+      ...(purchase.invoiceNumber ? { invoiceNumber: purchase.invoiceNumber } : {}),
+      invoiceDate:
+        (purchase as any).invoiceDate ||
+        purchase.purchaseDate ||
+        new Date().toISOString().slice(0, 10),
+      discountAmount: Number(purchase.discountAmount || 0),
+      paidAmount: Number(purchase.paidAmount || 0),
+      paymentMethod: purchase.paymentMethod || 'BANK_TRANSFER',
+      ...((purchase as any).notes ? { notes: (purchase as any).notes } : {}),
+      items: (purchase.items || []).map((item: any) => ({
+        medicineId: item.medicineId,
+        batchNumber: item.batchNumber,
+        expiryDate: item.expiryDate,
+        ...(item.manufacturingDate ? { manufacturingDate: item.manufacturingDate } : {}),
+        quantity: Number(item.quantity),
+        freeQuantity: Number(item.freeQuantity || 0),
+        purchasePrice: Number(item.purchasePrice),
+        mrp: Number(item.mrp),
+        ...(item.sellingPrice !== undefined ? { sellingPrice: Number(item.sellingPrice) } : {}),
+        discountPercent: Number(item.discountPercent || 0),
+        gstRate: Number(item.gstRate ?? 12),
+      })),
+    };
+
     try {
       return await this.request<PurchaseInvoice>('/purchases', {
         method: 'POST',
-        body: JSON.stringify(purchase),
+        body: JSON.stringify(cleanPayload),
       });
-    } catch {
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const purchases = this.getLocalData<PurchaseInvoice[]>('medicare_purchases', INITIAL_PURCHASES);
       const batches = this.getLocalData<Batch[]>('medicare_batches', INITIAL_BATCHES);
       const suppliers = this.getLocalData<Supplier[]>('medicare_suppliers', INITIAL_SUPPLIERS);
@@ -829,19 +909,67 @@ class ApiClient {
   // --- Sales & POS ---
   async getSales(): Promise<SaleInvoice[]> {
     try {
-      return await this.request<SaleInvoice[]>('/sales');
+      const res = await this.request<any[]>('/sales');
+      const list = Array.isArray(res) ? res : [];
+      return list.map((s) => ({
+        ...s,
+        customerName: s.customerName || s.customer?.name || s.patientName || 'Walk-in Customer',
+        customerPhone: s.customerPhone || s.customer?.phone || '',
+        billedByName: s.billedByName || s.cashier?.name || 'Pharmacist',
+        taxableAmount: Number(s.taxableAmount ?? s.subtotal ?? 0),
+        subtotal: Number(s.subtotal ?? 0),
+        discountAmount: Number(s.discountAmount ?? 0),
+        cgstTotal: Number(s.cgstTotal ?? s.cgst ?? 0),
+        sgstTotal: Number(s.sgstTotal ?? s.sgst ?? 0),
+        totalAmount: Number(s.totalAmount ?? 0),
+        amountPaid: Number(s.amountPaid ?? s.paidAmount ?? 0),
+        paymentStatus: s.paymentStatus === 'PAID' ? 'COMPLETED' : s.paymentStatus || 'COMPLETED',
+        items: Array.isArray(s.items)
+          ? s.items.map((it: any) => ({
+              ...it,
+              medicineName: it.medicineName || it.medicine?.name || 'Medicine',
+              batchNumber: it.batchNumber || it.batch?.batchNumber || '—',
+              mrp: Number(it.mrp ?? it.batch?.mrp ?? it.unitPrice ?? 0),
+              discountPercent: Number(it.discountPercent ?? 0),
+              gstRate: Number(it.gstRate ?? 12),
+              totalAmount: Number(it.totalAmount ?? 0),
+            }))
+          : [],
+      }));
     } catch {
       return this.getLocalData<SaleInvoice[]>('medicare_sales', INITIAL_SALES);
     }
   }
 
   async createSale(sale: Partial<SaleInvoice>): Promise<SaleInvoice> {
+    const cleanPayload: Record<string, any> = {
+      ...(sale.customerId ? { customerId: sale.customerId } : {}),
+      ...((sale as any).patientName ? { patientName: (sale as any).patientName } : {}),
+      ...(sale.doctorName ? { doctorName: sale.doctorName } : {}),
+      ...((sale as any).doctorRegNumber ? { doctorRegNumber: (sale as any).doctorRegNumber } : {}),
+      paymentMethod: sale.paymentMethod || 'CASH',
+      discountAmount: Number(sale.discountAmount || 0),
+      paidAmount: Number((sale as any).paidAmount ?? sale.amountPaid ?? 0),
+      ...((sale as any).transactionReference ? { transactionReference: (sale as any).transactionReference } : {}),
+      ...((sale as any).notes ? { notes: (sale as any).notes } : {}),
+      items: (sale.items || []).map((item: any) => ({
+        medicineId: item.medicineId,
+        batchId: item.batchId,
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unitPrice ?? item.sellingPrice ?? 0),
+        discountPercent: Number(item.discountPercent || 0),
+      })),
+    };
+
     try {
       return await this.request<SaleInvoice>('/sales', {
         method: 'POST',
-        body: JSON.stringify(sale),
+        body: JSON.stringify(cleanPayload),
       });
-    } catch {
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const sales = this.getLocalData<SaleInvoice[]>('medicare_sales', INITIAL_SALES);
       const batches = this.getLocalData<Batch[]>('medicare_batches', INITIAL_BATCHES);
       const customers = this.getLocalData<Customer[]>('medicare_customers', INITIAL_CUSTOMERS);

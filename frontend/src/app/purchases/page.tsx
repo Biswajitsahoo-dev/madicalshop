@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Truck, Plus, Search, Calendar, FileText, CheckCircle2 } from 'lucide-react';
+import { Truck, Plus, Search, Calendar, FileText, CheckCircle2, ChevronDown, X, AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { PurchaseInvoice, Supplier, Medicine } from '@/types';
@@ -14,7 +14,10 @@ export default function PurchasesPage() {
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [manualSupplierName, setManualSupplierName] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
 
@@ -77,39 +80,55 @@ export default function PurchasesPage() {
 
   const handleCreatePurchase = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0) return;
+    if (items.length === 0) {
+      setFormError('Please add at least one medicine batch row.');
+      return;
+    }
 
+    setFormError(null);
+    setSaving(true);
     try {
       const supplier = suppliers.find((s) => s.id === selectedSupplierId);
+      const resolvedSupplierName = selectedSupplierId
+        ? supplier?.name || 'Distributor'
+        : manualSupplierName.trim() || 'Direct / Manual Purchase';
+      const resolvedInvoice = invoiceNumber.trim() || undefined;
+
+      const totalWithTax = items.reduce((sum, i) => {
+        const taxable = Number(i.quantity) * Number(i.purchasePrice);
+        const tax = taxable * (Number(i.gstRate || 0) / 100);
+        return sum + taxable + tax;
+      }, 0);
+
       await api.createPurchase({
-        supplierId: selectedSupplierId,
-        supplierName: supplier?.name || 'Distributor',
-        invoiceNumber,
+        ...(selectedSupplierId ? { supplierId: selectedSupplierId } : {}),
+        supplierName: resolvedSupplierName,
+        ...(resolvedInvoice ? { invoiceNumber: resolvedInvoice } : {}),
         invoiceDate,
-        paymentStatus: 'PAID',
+        paidAmount: Number(totalWithTax.toFixed(2)),
         paymentMethod: 'BANK_TRANSFER',
-        items: items.map((i) => {
-          const med = medicines.find((m) => m.id === i.medicineId);
-          return {
-            medicineId: i.medicineId,
-            medicineName: med?.name || 'Medicine',
-            batchNumber: i.batchNumber,
-            expiryDate: i.expiryDate,
-            quantity: i.quantity,
-            freeQuantity: i.freeQuantity,
-            purchasePrice: i.purchasePrice,
-            mrp: i.mrp,
-            gstRate: i.gstRate,
-          };
-        }) as any[],
+        items: items.map((i) => ({
+          medicineId: i.medicineId,
+          batchNumber: i.batchNumber,
+          expiryDate: i.expiryDate,
+          quantity: i.quantity,
+          freeQuantity: i.freeQuantity,
+          purchasePrice: i.purchasePrice,
+          mrp: i.mrp,
+          gstRate: i.gstRate,
+        })) as any[],
       });
 
       setModalOpen(false);
       setItems([]);
       setInvoiceNumber('');
+      setManualSupplierName('');
       loadData();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setFormError(err?.message || 'Failed to record GRN. Please check all fields.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -125,8 +144,12 @@ export default function PurchasesPage() {
 
         <button
           onClick={() => {
+            setFormError(null);
             setSelectedSupplierId(suppliers[0]?.id || '');
-            addItemRow();
+            setManualSupplierName('');
+            if (items.length === 0) {
+              addItemRow();
+            }
             setModalOpen(true);
           }}
           className="flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-md shadow-emerald-600/20 transition"
@@ -198,52 +221,88 @@ export default function PurchasesPage() {
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl p-6 space-y-4 text-slate-900 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Truck className="w-4 h-4 text-emerald-600" /> Enter Goods Received Note (GRN)
+                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <Truck className="w-4 h-4" />
+                </div>
+                <span>Enter Goods Received Note (GRN)</span>
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold">
-                ×
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleCreatePurchase} className="space-y-4 text-xs">
-              <div className="grid grid-cols-3 gap-3">
+              {formError && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Supplier Distributor *</label>
-                  <select
-                    required
-                    value={selectedSupplierId}
-                    onChange={(e) => setSelectedSupplierId(e.target.value)}
-                    className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
-                  >
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.phone})
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+                    Supplier Distributor (Optional)
+                  </label>
+                  <div className="relative">
+                    <select
+                      value={selectedSupplierId}
+                      onChange={(e) => setSelectedSupplierId(e.target.value)}
+                      className="w-full h-9 pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
+                    >
+                      <option value="">-- Direct / Manual Entry --</option>
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.phone})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Supplier Invoice # *</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+                    Supplier Invoice # (Optional)
+                  </label>
                   <input
                     type="text"
-                    required
                     value={invoiceNumber}
                     onChange={(e) => setInvoiceNumber(e.target.value)}
-                    placeholder="e.g. INV-998822"
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono"
+                    placeholder="Auto-generated if blank"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Invoice Date *</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">Invoice Date *</label>
                   <input
                     type="date"
                     required
                     value={invoiceDate}
                     onChange={(e) => setInvoiceDate(e.target.value)}
-                    className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
+
+              {!selectedSupplierId && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+                    Manual Supplier / Source Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualSupplierName}
+                    onChange={(e) => setManualSupplierName(e.target.value)}
+                    placeholder="e.g. Local Wholesaler / Direct Purchase (leave blank for Direct / Manual Purchase)"
+                    className="w-full h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition"
+                  />
+                </div>
+              )}
 
               {/* Items List */}
               <div className="border border-slate-200 rounded-lg p-3 space-y-3 bg-slate-50">
@@ -380,9 +439,10 @@ export default function PurchasesPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+                  disabled={saving}
+                  className="h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-sm transition disabled:opacity-60"
                 >
-                  Record GRN & Inward Stock
+                  {saving ? 'Recording...' : 'Record GRN & Inward Stock'}
                 </button>
               </div>
             </form>

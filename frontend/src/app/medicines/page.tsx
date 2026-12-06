@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Pill, Search, Plus, Filter, AlertCircle, ShieldAlert, CheckCircle2, ChevronDown, X } from 'lucide-react';
+import { Pill, Search, Plus, Filter, AlertCircle, ShieldAlert, CheckCircle2, ChevronDown, X, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Medicine, PrescriptionType } from '@/types';
 
@@ -15,6 +15,11 @@ export default function MedicinesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Delete Medicine Modal State
+  const [deleteTarget, setDeleteTarget] = useState<Medicine | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const initialFormState = {
     name: '',
     genericName: '',
@@ -74,6 +79,22 @@ export default function MedicinesPage() {
       setFormError(err?.message || 'Failed to save medicine. Please check all fields.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      await api.deleteMedicine(deleteTarget.id);
+      setDeleteTarget(null);
+      await loadMedicines();
+    } catch (err: any) {
+      console.error('Failed to delete medicine:', err);
+      setDeleteError(err?.message || 'Failed to delete medicine.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -137,18 +158,19 @@ export default function MedicinesPage() {
                 <th className="py-3 px-4">Schedule Category</th>
                 <th className="py-3 px-4">Rack</th>
                 <th className="py-3 px-4 text-right">Available Stock</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
                     Loading medicine catalog...
                   </td>
                 </tr>
               ) : medicines.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
                     <p className="font-semibold text-slate-700 text-sm">No medicines found</p>
                     <p className="text-xs text-slate-400 mt-1">
                       {searchTerm || selectedType !== 'ALL'
@@ -188,6 +210,20 @@ export default function MedicinesPage() {
                     <td className="py-3 px-4 text-slate-500">{m.rackLocation || 'Shelf A1'}</td>
                     <td className="py-3 px-4 text-right font-bold text-slate-900">
                       {m.totalStock ?? 0} packs
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeleteTarget(m);
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                        title={`Delete ${m.name}`}
+                        aria-label={`Delete ${m.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -373,6 +409,66 @@ export default function MedicinesPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 !mt-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <span>Delete Medicine</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs text-slate-600">
+              <p>
+                Are you sure you want to delete{' '}
+                <span className="font-bold text-slate-900">{deleteTarget.name}</span>?
+              </p>
+              <p className="text-[11px] text-slate-400">
+                This will remove the medicine from the catalog. Medicines with existing sales or batch history will be safely archived.
+              </p>
+            </div>
+
+            {deleteError && (
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="h-9 px-4 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteConfirm}
+                disabled={deleting}
+                className="h-9 px-4 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-60"
+              >
+                {deleting ? 'Deleting...' : 'Delete Medicine'}
+              </button>
+            </div>
           </div>
         </div>
       )}

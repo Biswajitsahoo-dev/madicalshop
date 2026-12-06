@@ -18,17 +18,38 @@ export class PurchasesService {
       throw new BadRequestException('Purchase invoice must contain at least one item');
     }
 
-    const supplier = await this.prisma.supplier.findFirst({
-      where: { id: dto.supplierId, tenantId },
-    });
-    if (!supplier) throw new NotFoundException('Supplier not found');
+    let supplierId = dto.supplierId?.trim() || '';
+    if (supplierId) {
+      const supplier = await this.prisma.supplier.findFirst({
+        where: { id: supplierId, tenantId },
+      });
+      if (!supplier) throw new NotFoundException('Supplier not found');
+    } else {
+      const manualName = dto.supplierName?.trim() || 'Direct / Manual Purchase';
+      let manualSupplier = await this.prisma.supplier.findFirst({
+        where: { tenantId, name: manualName },
+      });
+      if (!manualSupplier) {
+        manualSupplier = await this.prisma.supplier.create({
+          data: {
+            tenantId,
+            name: manualName,
+            phone: '0000000000',
+          },
+        });
+      }
+      supplierId = manualSupplier.id;
+    }
+
+    const invoiceNumber =
+      dto.invoiceNumber?.trim() || `MAN-${Date.now().toString().slice(-6)}`;
 
     const existingInvoice = await this.prisma.purchase.findFirst({
-      where: { storeId, supplierId: dto.supplierId, invoiceNumber: dto.invoiceNumber },
+      where: { storeId, supplierId, invoiceNumber },
     });
     if (existingInvoice) {
       throw new ConflictException(
-        `Invoice #${dto.invoiceNumber} from this supplier already entered for this branch`,
+        `Invoice #${invoiceNumber} from this supplier already entered for this branch`,
       );
     }
 
@@ -82,8 +103,8 @@ export class PurchasesService {
         data: {
           tenantId,
           storeId,
-          supplierId: dto.supplierId,
-          invoiceNumber: dto.invoiceNumber,
+          supplierId,
+          invoiceNumber,
           invoiceDate: new Date(dto.invoiceDate),
           subtotal: subtotalDec.toFixed(2),
           cgst: halfTaxDec.toFixed(2),
@@ -119,7 +140,7 @@ export class PurchasesService {
               tenantId,
               storeId,
               medicineId: item.medicineId,
-              supplierId: dto.supplierId,
+              supplierId,
               batchNumber: item.batchNumber,
               manufacturingDate: item.manufacturingDate ? new Date(item.manufacturingDate) : null,
               expiryDate: new Date(item.expiryDate),

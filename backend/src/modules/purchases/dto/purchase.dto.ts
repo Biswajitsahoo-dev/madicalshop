@@ -79,15 +79,20 @@ export class PurchaseItemDto {
 }
 
 export class CreatePurchaseDto {
-  @ApiProperty({ description: 'Supplier ID' })
+  @ApiPropertyOptional({ description: 'Supplier ID (optional for direct/manual stock entry)' })
   @IsString()
-  @IsNotEmpty()
-  supplierId: string;
+  @IsOptional()
+  supplierId?: string;
 
-  @ApiProperty({ example: 'INV-2026-8891', description: 'Supplier tax invoice number' })
+  @ApiPropertyOptional({ description: 'Optional manual supplier name if supplierId is not selected' })
   @IsString()
-  @IsNotEmpty()
-  invoiceNumber: string;
+  @IsOptional()
+  supplierName?: string;
+
+  @ApiPropertyOptional({ example: 'INV-2026-8891', description: 'Supplier tax invoice number (auto-generated if omitted)' })
+  @IsString()
+  @IsOptional()
+  invoiceNumber?: string;
 
   @ApiProperty({ example: '2026-11-15', description: 'Supplier invoice date' })
   @IsDateString()

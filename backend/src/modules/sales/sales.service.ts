@@ -222,6 +222,12 @@ export class SalesService {
       include: {
         customer: { select: { id: true, name: true, phone: true } },
         cashier: { select: { id: true, name: true } },
+        items: {
+          include: {
+            medicine: true,
+            batch: true,
+          },
+        },
         payments: true,
       },
     });

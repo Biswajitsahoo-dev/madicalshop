@@ -232,4 +232,25 @@ export class MedicinesService {
       data: dto,
     });
   }
+
+  async remove(tenantId: string, id: string) {
+    await this.findOne(tenantId, id);
+
+    const [batchCount, saleItemCount, purchaseItemCount] = await Promise.all([
+      this.prisma.medicineBatch.count({ where: { medicineId: id } }),
+      this.prisma.saleItem.count({ where: { medicineId: id } }),
+      this.prisma.purchaseItem.count({ where: { medicineId: id } }),
+    ]);
+
+    if (batchCount === 0 && saleItemCount === 0 && purchaseItemCount === 0) {
+      await this.prisma.medicine.delete({ where: { id } });
+    } else {
+      await this.prisma.medicine.update({
+        where: { id },
+        data: { isActive: false },
+      });
+    }
+
+    return { deleted: true, id };
+  }
 }

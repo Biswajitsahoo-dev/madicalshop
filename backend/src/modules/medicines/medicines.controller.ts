@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -91,5 +92,15 @@ export class MedicinesController {
     @Body() dto: UpdateMedicineDto,
   ) {
     return this.medicinesService.update(tenantId, id, dto);
+  }
+
+  @Delete(':id')
+  @Roles(UserRoleType.ADMIN, UserRoleType.INVENTORY_MANAGER, UserRoleType.PHARMACIST)
+  @ApiOperation({ summary: 'Delete or deactivate a medicine from the catalog' })
+  remove(
+    @CurrentTenant() tenantId: string,
+    @Param('id') id: string,
+  ) {
+    return this.medicinesService.remove(tenantId, id);
   }
 }
