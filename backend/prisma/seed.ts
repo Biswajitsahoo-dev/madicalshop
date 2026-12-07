@@ -78,58 +78,27 @@ async function main() {
     roleMap.set(r.type, roleRecord.id);
   }
 
-  // 4. Default Seed Users
-  const passwordHash = await bcrypt.hash('Admin@123456', 10);
-  const usersToSeed = [
-    {
-      name: 'Rajesh Sharma',
-      email: 'admin@medicare.in',
-      roleType: UserRoleType.ADMIN,
-      phone: '+91 98450 12345',
-    },
-    {
-      name: 'Priya Sundaram (Reg. Pharmacist)',
-      email: 'pharmacist@medicare.in',
-      roleType: UserRoleType.PHARMACIST,
-      phone: '+91 98450 67890',
-    },
-    {
-      name: 'Anil Kumar (Cashier)',
-      email: 'cashier@medicare.in',
-      roleType: UserRoleType.CASHIER,
-      phone: '+91 98450 54321',
-    },
-    {
-      name: 'Sunita Patel (Inventory Mgr)',
-      email: 'inventory@medicare.in',
-      roleType: UserRoleType.INVENTORY_MANAGER,
-      phone: '+91 98450 98765',
-    },
-    {
-      name: 'Suresh Iyer (Accountant)',
-      email: 'accountant@medicare.in',
-      roleType: UserRoleType.ACCOUNTANT,
-      phone: '+91 98450 77665',
-    },
-  ];
-
-  for (const u of usersToSeed) {
+  // 4. Optional Admin Bootstrap (via SEED_ADMIN_EMAIL & SEED_ADMIN_PASSWORD env vars)
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (adminEmail && adminPassword) {
+    const passwordHash = await bcrypt.hash(adminPassword, 10);
     await prisma.user.upsert({
       where: {
         tenantId_email: {
           tenantId: tenant.id,
-          email: u.email,
+          email: adminEmail.toLowerCase(),
         },
       },
       update: {},
       create: {
         tenantId: tenant.id,
         storeId: store.id,
-        roleId: roleMap.get(u.roleType)!,
-        name: u.name,
-        email: u.email,
+        roleId: roleMap.get(UserRoleType.ADMIN)!,
+        name: process.env.SEED_ADMIN_NAME || 'Administrator',
+        email: adminEmail.toLowerCase(),
         passwordHash,
-        phone: u.phone,
+        phone: process.env.SEED_ADMIN_PHONE || '',
       },
     });
   }
@@ -165,11 +134,9 @@ async function main() {
     categoryMap.set(cat.name, record.id);
   }
 
-  console.log('✅ Seeding completed successfully! (Zero demo medicines seeded)');
+  console.log('✅ Seeding completed successfully!');
   console.log(`Tenant Code: ${tenant.code}`);
   console.log(`Store Branch: ${store.branchCode} (${store.name})`);
-  console.log(`Default Logins (All with password Admin@123456):`);
-  usersToSeed.forEach((u) => console.log(`  - ${u.roleType}: ${u.email}`));
 }
 
 main()

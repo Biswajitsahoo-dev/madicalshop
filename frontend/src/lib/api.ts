@@ -26,14 +26,6 @@ import {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
-const DEFAULT_DEMO_PASSWORDS: Record<string, string> = {
-  'admin@medicare.in': 'Admin@123456',
-  'pharmacist@medicare.in': 'Admin@123456',
-  'cashier@medicare.in': 'Admin@123456',
-  'inventory@medicare.in': 'Admin@123456',
-  'accountant@medicare.in': 'Admin@123456',
-};
-
 class ApiClient {
   private token: string | null = null;
   public isBackendOnline: boolean = false;
@@ -52,8 +44,24 @@ class ApiClient {
         localStorage.setItem('medicare_jwt_token', token);
       } else {
         localStorage.removeItem('medicare_jwt_token');
+        localStorage.removeItem('medicare_refresh_token');
       }
     }
+  }
+
+  public setRefreshToken(refreshToken: string | null) {
+    if (typeof window !== 'undefined') {
+      if (refreshToken) {
+        localStorage.setItem('medicare_refresh_token', refreshToken);
+      } else {
+        localStorage.removeItem('medicare_refresh_token');
+      }
+    }
+  }
+
+  public getRefreshToken(): string | null {
+    if (typeof window === 'undefined') return null;
+    return localStorage.getItem('medicare_refresh_token');
   }
 
   public getToken(): string | null {
@@ -114,39 +122,42 @@ class ApiClient {
     if (!localStorage.getItem('medicare_adjustments')) {
       localStorage.setItem('medicare_adjustments', JSON.stringify([]));
     }
-    if (!localStorage.getItem('medicare_users')) {
+    const cleanStaffVersion = 'medicare_clean_staff_admin_only_v1';
+    if (!localStorage.getItem(cleanStaffVersion)) {
+      const existingUsers = this.getLocalData<User[]>('medicare_users', INITIAL_USERS);
+      const demoStaffEmails = new Set([
+        'pharmacist@medicare.in',
+        'cashier@medicare.in',
+        'inventory@medicare.in',
+        'accountant@medicare.in',
+      ]);
+      const filtered = existingUsers.filter(
+        (u) => !demoStaffEmails.has((u.email || '').toLowerCase())
+      );
+      localStorage.setItem(
+        'medicare_users',
+        JSON.stringify(filtered.length > 0 ? filtered : INITIAL_USERS)
+      );
+      localStorage.setItem(cleanStaffVersion, 'true');
+    } else if (!localStorage.getItem('medicare_users')) {
       localStorage.setItem('medicare_users', JSON.stringify(INITIAL_USERS));
-    } else {
-      // Ensure all initial demo users (including Accountant) exist
-      const existingUsers = this.getLocalData<User[]>('medicare_users', []);
-      const hasAccountant = existingUsers.some(u => u.email === 'accountant@medicare.in');
-      if (!hasAccountant) {
-        const accountant = INITIAL_USERS.find(u => u.email === 'accountant@medicare.in');
-        if (accountant) {
-          existingUsers.push(accountant);
-          this.setLocalData('medicare_users', existingUsers);
-        }
-      }
     }
-    if (!localStorage.getItem('medicare_passwords')) {
-      localStorage.setItem('medicare_passwords', JSON.stringify(DEFAULT_DEMO_PASSWORDS));
-    } else {
-      const existingPasswords = this.getLocalData<Record<string, string>>('medicare_passwords', {});
-      if (!existingPasswords['accountant@medicare.in']) {
-        existingPasswords['accountant@medicare.in'] = 'Admin@123456';
-        this.setLocalData('medicare_passwords', existingPasswords);
-      }
+    if (!localStorage.getItem('medicare_passwords_cleaned_v1')) {
+      localStorage.setItem('medicare_passwords', JSON.stringify({}));
+      localStorage.setItem('medicare_passwords_cleaned_v1', 'true');
+    } else if (!localStorage.getItem('medicare_passwords')) {
+      localStorage.setItem('medicare_passwords', JSON.stringify({}));
     }
   }
 
   public getStoredPassword(email: string): string {
-    const passwords = this.getLocalData<Record<string, string>>('medicare_passwords', DEFAULT_DEMO_PASSWORDS);
+    const passwords = this.getLocalData<Record<string, string>>('medicare_passwords', {});
     const key = email.toLowerCase().trim();
-    return passwords[key] || DEFAULT_DEMO_PASSWORDS[key] || 'Admin@123456';
+    return passwords[key] || '';
   }
 
   public setStoredPassword(email: string, newPassword: string): void {
-    const passwords = this.getLocalData<Record<string, string>>('medicare_passwords', DEFAULT_DEMO_PASSWORDS);
+    const passwords = this.getLocalData<Record<string, string>>('medicare_passwords', {});
     const key = email.toLowerCase().trim();
     passwords[key] = newPassword;
     this.setLocalData('medicare_passwords', passwords);
@@ -171,7 +182,31 @@ class ApiClient {
     }
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async tryRefreshToken(): Promise<string | null> {
+    const refreshToken = this.getRefreshToken();
+    if (!refreshToken) return null;
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const newAccess = data?.accessToken || data?.tokens?.accessToken;
+      const newRefresh = data?.refreshToken || data?.tokens?.refreshToken;
+      if (newAccess) {
+        this.setToken(newAccess);
+        if (newRefresh) this.setRefreshToken(newRefresh);
+        return newAccess;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit = {}, isRetry = false): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -200,6 +235,17 @@ class ApiClient {
       this.isBackendOnline = true;
 
       if (!response.ok) {
+        if (
+          response.status === 401 &&
+          !isRetry &&
+          !endpoint.startsWith('/auth/login') &&
+          !endpoint.startsWith('/auth/refresh')
+        ) {
+          const refreshed = await this.tryRefreshToken();
+          if (refreshed) {
+            return this.request<T>(endpoint, options, true);
+          }
+        }
         if (response.status === 401 && typeof window !== 'undefined') {
           // Token expired or invalid
           this.setToken(null);
@@ -208,7 +254,11 @@ class ApiClient {
         const errorMsg = Array.isArray(errorData.message)
           ? errorData.message.join(', ')
           : errorData.message || `Request failed with status ${response.status}`;
-        throw new Error(errorMsg);
+        throw new Error(
+          response.status === 401 && !endpoint.startsWith('/auth/login')
+            ? 'Session expired. Please sign out and log in again.'
+            : errorMsg
+        );
       }
 
       return (await response.json()) as T;
@@ -247,13 +297,20 @@ class ApiClient {
     }
 
     try {
-      const res = await this.request<{ user: any; token: string; tokens?: { accessToken: string } }>('/auth/login', {
+      const res = await this.request<{
+        user: any;
+        token: string;
+        tokens?: { accessToken: string; refreshToken?: string };
+      }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: normalizedEmail, password: credentials.password }),
       });
       const jwtToken = res.token || (res.tokens?.accessToken as string);
       if (jwtToken) {
         this.setToken(jwtToken);
+      }
+      if (res.tokens?.refreshToken) {
+        this.setRefreshToken(res.tokens.refreshToken);
       }
       const u = res.user;
       if (u && typeof u.role === 'object' && u.role !== null) {
@@ -336,7 +393,7 @@ class ApiClient {
       throw new Error('New password must be different from current password.');
     }
 
-    let userEmail = 'admin@medicare.in';
+    let userEmail = '';
     try {
       const user = await this.getCurrentUser();
       if (user?.email) userEmail = user.email.toLowerCase().trim();
@@ -510,22 +567,6 @@ class ApiClient {
     }
   }
 
-  async deleteMedicine(id: string): Promise<{ deleted: boolean; id: string }> {
-    try {
-      return await this.request<{ deleted: boolean; id: string }>(`/medicines/${id}`, {
-        method: 'DELETE',
-      });
-    } catch (err: any) {
-      if (this.isBackendOnline) {
-        throw err;
-      }
-      const list = this.getLocalData<Medicine[]>('medicare_medicines', INITIAL_MEDICINES);
-      const filtered = list.filter(m => m.id !== id);
-      this.setLocalData('medicare_medicines', filtered);
-      return { deleted: true, id };
-    }
-  }
-
   // --- Inventory & Batches ---
   private mapInventoryItemToBatch(item: any): Batch {
     if (item && item.batch && typeof item.batch === 'object') {
@@ -640,12 +681,29 @@ class ApiClient {
   }
 
   async createStockAdjustment(adj: Partial<StockAdjustment>): Promise<StockAdjustment> {
+    const raw = adj as any;
+    const qtyAdjusted = Number(raw.quantityAdjusted ?? raw.adjustmentQuantity ?? raw.adjustedQuantity ?? 0);
+    const cleanPayload: Record<string, any> = {
+      medicineId: raw.medicineId,
+      batchId: raw.batchId,
+      adjustmentType:
+        raw.adjustmentType ||
+        raw.type ||
+        (qtyAdjusted < 0 ? 'DAMAGE' : 'INVENTORY_COUNT'),
+      quantityAdjusted: qtyAdjusted,
+      reason: raw.reason?.trim() || 'Physical stock adjustment',
+      ...(raw.referenceNote?.trim() ? { referenceNote: raw.referenceNote.trim() } : {}),
+    };
+
     try {
       return await this.request<StockAdjustment>('/inventory/adjustments', {
         method: 'POST',
-        body: JSON.stringify(adj),
+        body: JSON.stringify(cleanPayload),
       });
-    } catch {
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const batches = this.getLocalData<Batch[]>('medicare_batches', INITIAL_BATCHES);
       const adjustments = this.getLocalData<StockAdjustment[]>('medicare_adjustments', []);
       const batchIdx = batches.findIndex(b => b.id === adj.batchId);
@@ -693,19 +751,60 @@ class ApiClient {
   // --- Suppliers ---
   async getSuppliers(): Promise<Supplier[]> {
     try {
-      return await this.request<Supplier[]>('/suppliers');
+      const res = await this.request<any[]>('/suppliers');
+      const list = Array.isArray(res) ? res : [];
+      return list.map((s) => ({
+        ...s,
+        companyName: s.companyName || s.name || '',
+        contactPerson: s.contactPerson || '',
+        email: s.email || '',
+        address: s.address || '',
+        city: s.city || '',
+        state: s.state || '',
+        pincode: s.pincode || '',
+        gstin: s.gstin || '',
+        dlNumber: s.dlNumber || '',
+        creditDays: Number(s.creditDays ?? s.creditPeriodDays ?? 30),
+        outstandingBalance: Number(s.outstandingBalance ?? s.currentBalance ?? 0),
+        totalPurchases: Number(s.totalPurchases ?? 0),
+        isActive: s.isActive ?? true,
+      }));
     } catch {
       return this.getLocalData<Supplier[]>('medicare_suppliers', INITIAL_SUPPLIERS);
     }
   }
 
   async createSupplier(data: Partial<Supplier>): Promise<Supplier> {
+    const cleanPayload: Record<string, any> = {
+      name: data.name?.trim() || '',
+      phone: data.phone?.trim() || '',
+      ...(data.contactPerson?.trim() ? { contactPerson: data.contactPerson.trim() } : {}),
+      ...(data.email?.trim() ? { email: data.email.trim() } : {}),
+      ...(data.gstin?.trim() ? { gstin: data.gstin.trim() } : {}),
+      ...(data.dlNumber?.trim() ? { dlNumber: data.dlNumber.trim() } : {}),
+      ...(data.address?.trim() ? { address: data.address.trim() } : {}),
+      ...(data.city?.trim() ? { city: data.city.trim() } : {}),
+      ...(data.state?.trim() ? { state: data.state.trim() } : {}),
+      ...(data.pincode?.trim() ? { pincode: data.pincode.trim() } : {}),
+      creditPeriodDays: Number(data.creditDays ?? (data as any).creditPeriodDays ?? 30),
+    };
+
     try {
-      return await this.request<Supplier>('/suppliers', {
+      const created = await this.request<any>('/suppliers', {
         method: 'POST',
-        body: JSON.stringify(data),
+        body: JSON.stringify(cleanPayload),
       });
-    } catch {
+      return {
+        ...created,
+        companyName: created.companyName || created.name || '',
+        creditDays: Number(created.creditDays ?? created.creditPeriodDays ?? 30),
+        outstandingBalance: Number(created.outstandingBalance ?? created.currentBalance ?? 0),
+        totalPurchases: Number(created.totalPurchases ?? 0),
+      };
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const list = this.getLocalData<Supplier[]>('medicare_suppliers', INITIAL_SUPPLIERS);
       const newSup: Supplier = {
         id: `sup-${Date.now()}`,
@@ -1266,7 +1365,10 @@ class ApiClient {
         this.setLocalData('medicare_users', users);
       }
       return created;
-    } catch {
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const users = this.getLocalData<User[]>('medicare_users', INITIAL_USERS);
       const newUser: User = {
         id: `user-${Date.now()}`,
@@ -1290,7 +1392,10 @@ class ApiClient {
         method: 'PATCH',
         body: JSON.stringify(data),
       });
-    } catch {
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const users = this.getLocalData<User[]>('medicare_users', INITIAL_USERS);
       const idx = users.findIndex(u => u.id === id);
       if (idx === -1) throw new Error('User not found');

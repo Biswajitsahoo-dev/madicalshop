@@ -17,6 +17,8 @@ export default function InventoryPage() {
   const [selectedBatch, setSelectedBatch] = useState<Batch | null>(null);
   const [adjustQty, setAdjustQty] = useState(-1);
   const [adjustReason, setAdjustReason] = useState('Damaged packaging / broken during handling');
+  const [adjusting, setAdjusting] = useState(false);
+  const [adjustError, setAdjustError] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -44,25 +46,30 @@ export default function InventoryPage() {
   const handleAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBatch) return;
+    if (adjustQty === 0) {
+      setAdjustError('Adjustment quantity cannot be 0.');
+      return;
+    }
 
+    setAdjustError(null);
+    setAdjusting(true);
     try {
       await api.createAdjustment({
         medicineId: selectedBatch.medicineId,
-        medicineName: selectedBatch.medicineName || 'Medicine',
         batchId: selectedBatch.id,
-        batchNumber: selectedBatch.batchNumber,
-        previousQuantity: selectedBatch.quantity,
-        adjustmentQuantity: adjustQty,
-        newQuantity: selectedBatch.quantity + adjustQty,
-        type: adjustQty < 0 ? 'DAMAGE' : 'INVENTORY_COUNT',
+        adjustmentType: adjustQty < 0 ? 'DAMAGE' : 'INVENTORY_COUNT',
+        quantityAdjusted: adjustQty,
         reason: adjustReason,
       });
 
       setAdjustModalOpen(false);
       setSelectedBatch(null);
-      loadData();
-    } catch (err) {
+      await loadData();
+    } catch (err: any) {
       console.error(err);
+      setAdjustError(err?.message || 'Failed to apply stock adjustment.');
+    } finally {
+      setAdjusting(false);
     }
   };
 
@@ -190,6 +197,7 @@ export default function InventoryPage() {
                     <td className="py-3 px-4 text-center">
                       <button
                         onClick={() => {
+                          setAdjustError(null);
                           setSelectedBatch(b);
                           setAdjustModalOpen(true);
                         }}
@@ -221,6 +229,12 @@ export default function InventoryPage() {
             </div>
 
             <form onSubmit={handleAdjust} className="space-y-3 text-xs">
+              {adjustError && (
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                  <span>{adjustError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Current Stock: {selectedBatch.quantity} units
@@ -261,9 +275,10 @@ export default function InventoryPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+                  disabled={adjusting}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold disabled:opacity-60"
                 >
-                  Apply Adjustment
+                  {adjusting ? 'Applying...' : 'Apply Adjustment'}
                 </button>
               </div>
             </form>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Truck, Plus, Search, Phone, Mail, MapPin, IndianRupee, Edit2, X } from 'lucide-react';
+import { Truck, Plus, Search, Phone, Mail, MapPin, IndianRupee, Edit2, X, AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Supplier } from '@/types';
 
@@ -31,6 +31,7 @@ export default function SuppliersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({ ...EMPTY_SUPPLIER });
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const loadSuppliers = useCallback(async () => {
     setLoading(true);
@@ -52,14 +53,16 @@ export default function SuppliersPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     setSaving(true);
     try {
       await api.createSupplier(form as any);
       setModalOpen(false);
       setForm({ ...EMPTY_SUPPLIER });
-      loadSuppliers();
-    } catch (err) {
+      await loadSuppliers();
+    } catch (err: any) {
       console.error(err);
+      setFormError(err?.message || 'Failed to save supplier. Please check all fields.');
     } finally {
       setSaving(false);
     }
@@ -74,7 +77,10 @@ export default function SuppliersPage() {
           <p className="text-xs text-slate-500 mt-1">Manage pharmaceutical distributors and vendors</p>
         </div>
         <button
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            setFormError(null);
+            setModalOpen(true);
+          }}
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold shadow transition"
         >
           <Plus className="w-4 h-4" /> Add Supplier
@@ -99,10 +105,10 @@ export default function SuppliersPage() {
           { label: 'Active', value: suppliers.filter((s) => s.isActive).length, color: 'emerald' },
           {
             label: 'Outstanding',
-            value: formatCurrency(suppliers.reduce((a, s) => a + s.outstandingBalance, 0)),
+            value: formatCurrency(suppliers.reduce((a, s) => a + Number(s.outstandingBalance || 0), 0)),
             color: 'rose',
           },
-          { label: 'Total Purchases', value: formatCurrency(suppliers.reduce((a, s) => a + s.totalPurchases, 0)), color: 'violet' },
+          { label: 'Total Purchases', value: formatCurrency(suppliers.reduce((a, s) => a + Number(s.totalPurchases || 0), 0)), color: 'violet' },
         ].map((stat) => (
           <div key={stat.label} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
             <p className="text-xs text-slate-500">{stat.label}</p>
@@ -150,13 +156,13 @@ export default function SuppliersPage() {
                       <p className="font-mono text-slate-700">{s.gstin || '—'}</p>
                       <p className="text-[10px] text-slate-500">DL: {s.dlNumber || '—'}</p>
                     </td>
-                    <td className="py-3 px-4 font-semibold text-slate-700">{s.creditDays} days</td>
+                    <td className="py-3 px-4 font-semibold text-slate-700">{s.creditDays ?? 30} days</td>
                     <td className="py-3 px-4 text-right">
-                      <span className={`font-bold ${s.outstandingBalance > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                        {formatCurrency(s.outstandingBalance)}
+                      <span className={`font-bold ${Number(s.outstandingBalance || 0) > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                        {formatCurrency(Number(s.outstandingBalance || 0))}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-slate-700">{formatCurrency(s.totalPurchases)}</td>
+                    <td className="py-3 px-4 text-right font-semibold text-slate-700">{formatCurrency(Number(s.totalPurchases || 0))}</td>
                     <td className="py-3 px-4 text-center">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
                         {s.isActive ? 'Active' : 'Inactive'}
@@ -183,10 +189,16 @@ export default function SuppliersPage() {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+              {formError && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 {[
                   { label: 'Supplier Name *', key: 'name', required: true },
-                  { label: 'Company Name *', key: 'companyName', required: true },
+                  { label: 'Company Name', key: 'companyName' },
                   { label: 'Contact Person', key: 'contactPerson' },
                   { label: 'Phone *', key: 'phone', required: true },
                   { label: 'Email', key: 'email', type: 'email' },

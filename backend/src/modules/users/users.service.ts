@@ -37,13 +37,20 @@ export class UsersService {
     }
 
     // Verify store belongs to tenant if provided
-    if (dto.storeId) {
-      const store = await this.prisma.store.findFirst({
-        where: { id: dto.storeId, tenantId },
+    let resolvedStoreId: string | null = dto.storeId || null;
+    if (resolvedStoreId) {
+      let store = await this.prisma.store.findFirst({
+        where: { id: resolvedStoreId, tenantId },
       });
+      if (!store && resolvedStoreId.startsWith('store-')) {
+        store = await this.prisma.store.findFirst({
+          where: { tenantId, isActive: true },
+        });
+      }
       if (!store) {
         throw new BadRequestException('Invalid storeId for this tenant');
       }
+      resolvedStoreId = store.id;
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
@@ -51,7 +58,7 @@ export class UsersService {
     const user = await this.prisma.user.create({
       data: {
         tenantId,
-        storeId: dto.storeId || null,
+        storeId: resolvedStoreId,
         roleId: role.id,
         name: dto.name,
         email: dto.email.toLowerCase(),

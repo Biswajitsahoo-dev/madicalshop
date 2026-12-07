@@ -103,13 +103,6 @@ export default function LoginPage() {
     }
   };
 
-  const fillCredentials = (roleEmail: string) => {
-    setEmail(roleEmail);
-    const pwd = api.getStoredPassword(roleEmail);
-    setPassword(pwd);
-    setError(null);
-  };
-
   return (
     <div className="min-h-screen flex bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-white">
       {/* Left Marketing / Branding Panel */}
@@ -160,7 +153,7 @@ export default function LoginPage() {
             </div>
             <h2 className="text-2xl font-bold text-slate-900">Sign in to your account</h2>
             <p className="text-xs text-slate-500 mt-1">
-              Authentication required. Enter your credentials or click a pre-configured role below.
+              Authentication required. Enter your email and password to sign in.
             </p>
           </div>
 
@@ -171,7 +164,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address *</label>
               <div className="relative">
@@ -179,6 +172,7 @@ export default function LoginPage() {
                 <input
                   type="email"
                   required
+                  autoComplete="off"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@pharmacy.in"
@@ -194,6 +188,7 @@ export default function LoginPage() {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
@@ -391,60 +386,32 @@ export default function LoginPage() {
             )}
           </div>
 
-          {/* Quick Demo Credentials Panel */}
+          {/* Admin Quick Select (Only Admin shown) */}
           <div className="mt-6 pt-5 border-t border-slate-100">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">
-              Quick Demo Logins (Click to autofill credentials)
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
+              Administrator Account (Click to autofill)
             </p>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => fillCredentials('admin@medicare.in')}
-                className="p-2 text-left bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 border border-slate-200 rounded-lg transition"
-              >
-                <p className="font-semibold text-slate-800">Admin</p>
-                <p className="text-[10px] text-slate-500 truncate">admin@medicare.in</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillCredentials('pharmacist@medicare.in')}
-                className="p-2 text-left bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 border border-slate-200 rounded-lg transition"
-              >
-                <p className="font-semibold text-slate-800">Pharmacist</p>
-                <p className="text-[10px] text-slate-500 truncate">pharmacist@medicare.in</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillCredentials('cashier@medicare.in')}
-                className="p-2 text-left bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 border border-slate-200 rounded-lg transition"
-              >
-                <p className="font-semibold text-slate-800">POS Cashier</p>
-                <p className="text-[10px] text-slate-500 truncate">cashier@medicare.in</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillCredentials('inventory@medicare.in')}
-                className="p-2 text-left bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 border border-slate-200 rounded-lg transition"
-              >
-                <p className="font-semibold text-slate-800">Inventory Mgr</p>
-                <p className="text-[10px] text-slate-500 truncate">inventory@medicare.in</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillCredentials('accountant@medicare.in')}
-                className="col-span-2 p-2 text-left bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 border border-slate-200 rounded-lg transition flex items-center justify-between"
-              >
-                <div>
-                  <p className="font-semibold text-slate-800">Accountant</p>
-                  <p className="text-[10px] text-slate-500 truncate">accountant@medicare.in</p>
-                </div>
-                <span className="text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
-                  GST & Financial Reports
-                </span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const adminEmail = 'admin@medicare.in';
+                const storedPwd = api.getStoredPassword(adminEmail);
+                setEmail(adminEmail);
+                setPassword(storedPwd || 'Admin@123456');
+                setError(null);
+              }}
+              className="w-full p-2.5 text-left bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 border border-slate-200 rounded-lg transition flex items-center justify-between"
+            >
+              <div>
+                <p className="font-semibold text-slate-800 text-xs">Admin</p>
+                <p className="text-[11px] text-slate-500">admin@medicare.in</p>
+              </div>
+              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                Autofill
+              </span>
+            </button>
             <p className="text-[10px] text-slate-400 mt-2 text-center">
-              Password for all demo accounts: <code className="font-mono text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded">Admin@123456</code>
+              Admin Password: <code className="font-mono text-emerald-700 bg-emerald-50 px-1 py-0.5 rounded">Admin@123456</code>
             </p>
           </div>
         </div>

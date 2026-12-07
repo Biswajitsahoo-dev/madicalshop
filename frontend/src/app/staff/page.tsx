@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Users, Plus, Shield, Mail, Phone, Store, Edit2, X, CheckCircle2, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { UserRole } from '@/types';
 import { api } from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 
 interface StaffMember {
   id: string;
@@ -56,10 +57,13 @@ const EMPTY_FORM = {
   phone: '',
   role: 'CASHIER' as UserRole,
   password: '',
-  storeId: 's1',
+  storeId: '',
 };
 
 export default function StaffPage() {
+  const { store, user } = useAuth();
+  const realStoreId =
+    user?.storeId || (store?.id && !store.id.startsWith('store-') ? store.id : '');
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -123,11 +127,14 @@ export default function StaffPage() {
         phone: form.phone,
         role: form.role,
         password: form.password,
-        storeId: form.storeId,
+        storeId:
+          form.storeId && !form.storeId.startsWith('store-')
+            ? form.storeId
+            : realStoreId || undefined,
       });
       setSaved(true);
       setModalOpen(false);
-      setForm({ ...EMPTY_FORM });
+      setForm({ ...EMPTY_FORM, storeId: realStoreId });
       await loadStaff();
       setTimeout(() => setSaved(false), 3000);
     } catch (err: any) {
@@ -284,19 +291,33 @@ export default function StaffPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-center">
-                      <button
-                        onClick={() => toggleActive(member)}
-                        disabled={togglingId === member.id}
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                          member.isActive
-                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
-                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
-                        } disabled:opacity-50`}
-                      >
-                        {togglingId === member.id ? (
-                          <Loader2 className="w-3 h-3 animate-spin inline" />
-                        ) : member.isActive ? 'Deactivate' : 'Activate'}
-                      </button>
+                      {(() => {
+                        const roleStr = String(typeof member.role === 'object' && member.role !== null
+                          ? (member.role as any).type || (member.role as any).name || 'PHARMACIST'
+                          : member.role || 'PHARMACIST');
+                        if (roleStr === 'ADMIN') {
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                              <Shield className="w-3 h-3" /> Protected
+                            </span>
+                          );
+                        }
+                        return (
+                          <button
+                            onClick={() => toggleActive(member)}
+                            disabled={togglingId === member.id}
+                            className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                              member.isActive
+                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                            } disabled:opacity-50`}
+                          >
+                            {togglingId === member.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin inline" />
+                            ) : member.isActive ? 'Deactivate' : 'Activate'}
+                          </button>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -417,12 +438,17 @@ export default function StaffPage() {
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Branch</label>
                 <select
-                  value={form.storeId}
+                  value={form.storeId || realStoreId}
                   onChange={(e) => setForm((p) => ({ ...p, storeId: e.target.value }))}
                   className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
                 >
-                  <option value="s1">Main Branch</option>
-                  <option value="s2">Branch 2</option>
+                  {realStoreId ? (
+                    <option value={realStoreId}>
+                      {store?.name || 'Main Branch'} ({store?.branchCode || 'MAIN'})
+                    </option>
+                  ) : (
+                    <option value="">Main Branch</option>
+                  )}
                 </select>
               </div>
 

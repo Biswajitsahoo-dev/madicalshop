@@ -77,6 +77,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               (u as any).role = (u.role as any).type || (u.role as any).name || 'PHARMACIST';
             }
             setUser(u);
+            if ((u as any).store && (u as any).store.id) {
+              setStoreState((u as any).store);
+              localStorage.setItem('medicare_active_store', JSON.stringify((u as any).store));
+            }
           } else {
             api.setToken(null);
             setUser(null);
@@ -135,6 +139,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await api.login({ email, password: pass });
       setUser(res.user);
+      if ((res.user as any)?.store?.id) {
+        setStoreState((res.user as any).store);
+        localStorage.setItem('medicare_active_store', JSON.stringify((res.user as any).store));
+      }
     } finally {
       setIsLoading(false);
     }
