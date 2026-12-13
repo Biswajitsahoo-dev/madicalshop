@@ -7,10 +7,17 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSaleDto } from './dto/sale.dto';
 import { PaymentStatus, PaymentMethod, LedgerEntryType, PrescriptionType } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { NotificationsService } from '../notifications/notifications.service';
+import { Logger } from '@nestjs/common';
 
 @Injectable()
 export class SalesService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(SalesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async create(tenantId: string, storeId: string, cashierId: string, dto: CreateSaleDto) {
     if (!dto.items || dto.items.length === 0) {
@@ -28,7 +35,7 @@ export class SalesService {
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const invoiceNumber = `INV-${dateStr}-${randomSuffix}`;
 
-    return this.prisma.$transaction(async (tx) => {
+    const sale = await this.prisma.$transaction(async (tx) => {
       let subtotalDec = new Decimal(0);
       let totalTaxDec = new Decimal(0);
       const saleItemsToCreate: any[] = [];
@@ -221,6 +228,12 @@ export class SalesService {
 
       return sale;
     });
+
+    void this.notificationsService.scanStoreInventoryAlerts(tenantId, storeId).catch((error: any) => {
+      this.logger.error('Failed to create inventory alerts after sale.', error?.stack);
+    });
+
+    return sale;
   }
 
   async findAll(tenantId: string, storeId?: string) {
