@@ -158,51 +158,68 @@ export class NotificationsService {
       },
     });
 
-    const now = new Date();
-    const nearExpiryLimit = new Date(now);
-    nearExpiryLimit.setDate(nearExpiryLimit.getDate() + 30);
-    let created = 0;
-
+    // Reorder levels apply to the medicine's total available stock across all batches.
+    const stockByMedicine = new Map<string, {
+      name: string;
+      reorderLevel: number;
+      totalAvailable: number;
+    }>();
     for (const inventory of inventories) {
-      const medicineName = inventory.medicine.name;
-      const batchNumber = inventory.batch.batchNumber;
+      const current = stockByMedicine.get(inventory.medicine.id) || {
+        name: inventory.medicine.name,
+        reorderLevel: inventory.medicine.reorderLevel,
+        totalAvailable: 0,
+      };
+      current.totalAvailable += Math.max(0, inventory.quantity);
+      stockByMedicine.set(inventory.medicine.id, current);
+    }
 
-      if (inventory.quantity <= inventory.medicine.reorderLevel) {
+    let created = 0;
+    for (const [medicineId, stock] of stockByMedicine) {
+      if (stock.totalAvailable <= stock.reorderLevel) {
         const didCreate = await this.createIfNotRecent(tenantId, {
           type: NotificationType.LOW_STOCK,
           title: 'Low stock alert',
-          message: `${medicineName} (Batch ${batchNumber}) has ${inventory.quantity} units; reorder level is ${inventory.medicine.reorderLevel}.`,
+          message: `${stock.name} has ${stock.totalAvailable} units across all batches; reorder level is ${stock.reorderLevel}.`,
           link: '/inventory',
           storeId,
         });
         if (didCreate) created++;
       }
+    }
 
-      if (inventory.quantity > 0) {
-        const expiryDate = new Date(inventory.batch.expiryDate);
-        if (expiryDate < now) {
-          const didCreate = await this.createIfNotRecent(tenantId, {
-            type: NotificationType.EXPIRED,
-            title: 'Expired medicine alert',
-            message: `${medicineName} (Batch ${batchNumber}) is expired and has ${inventory.quantity} units remaining.`,
-            link: '/inventory',
-            storeId,
-          });
-          if (didCreate) created++;
-        } else if (expiryDate <= nearExpiryLimit) {
-          const didCreate = await this.createIfNotRecent(tenantId, {
-            type: NotificationType.NEAR_EXPIRY,
-            title: 'Medicine nearing expiry',
-            message: `${medicineName} (Batch ${batchNumber}) is nearing expiry on ${expiryDate.toISOString().slice(0, 10)}.`,
-            link: '/inventory',
-            storeId,
-          });
-          if (didCreate) created++;
-        }
+    const now = new Date();
+    const nearExpiryLimit = new Date(now);
+    nearExpiryLimit.setDate(nearExpiryLimit.getDate() + 30);
+
+    for (const inventory of inventories) {
+      if (inventory.quantity <= 0) continue;
+      const medicineName = inventory.medicine.name;
+      const batchNumber = inventory.batch.batchNumber;
+      const expiryDate = new Date(inventory.batch.expiryDate);
+
+      if (expiryDate < now) {
+        const didCreate = await this.createIfNotRecent(tenantId, {
+          type: NotificationType.EXPIRED,
+          title: 'Expired medicine alert',
+          message: `${medicineName} (Batch ${batchNumber}) is expired and has ${inventory.quantity} units remaining.`,
+          link: '/inventory',
+          storeId,
+        });
+        if (didCreate) created++;
+      } else if (expiryDate <= nearExpiryLimit) {
+        const didCreate = await this.createIfNotRecent(tenantId, {
+          type: NotificationType.NEAR_EXPIRY,
+          title: 'Medicine nearing expiry',
+          message: `${medicineName} (Batch ${batchNumber}) is nearing expiry on ${expiryDate.toISOString().slice(0, 10)}.`,
+          link: '/inventory',
+          storeId,
+        });
+        if (didCreate) created++;
       }
     }
 
-    return { scanned: inventories.length, created };
+    return { scanned: inventories.length, medicines: stockByMedicine.size, created };
   }
 
   async scanAllStoresForInventoryAlerts() {
