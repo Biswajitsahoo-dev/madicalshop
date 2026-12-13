@@ -3,15 +3,22 @@ import {
   ConflictException,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreatePurchaseDto } from './dto/purchase.dto';
 import { PaymentStatus, BatchStatus } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class PurchasesService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(PurchasesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async create(tenantId: string, storeId: string, dto: CreatePurchaseDto) {
     if (!dto.items || dto.items.length === 0) {
@@ -97,7 +104,7 @@ export class PurchasesService {
     const halfTaxDec = totalTaxDec.dividedBy(2);
 
     // Execute atomic transaction
-    return this.prisma.$transaction(async (tx) => {
+    const purchase = await this.prisma.$transaction(async (tx) => {
       // 1. Create Purchase Record
       const purchase = await tx.purchase.create({
         data: {
@@ -219,6 +226,12 @@ export class PurchasesService {
 
       return purchase;
     });
+
+    void this.notificationsService.scanStoreInventoryAlerts(tenantId, storeId).catch((error: any) => {
+      this.logger.error('Failed to refresh inventory alerts after purchase.', error?.stack);
+    });
+
+    return purchase;
   }
 
   async findAll(tenantId: string, storeId?: string) {
