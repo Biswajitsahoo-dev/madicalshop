@@ -123,15 +123,41 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     const toastType = item.type === 'LOW_STOCK' || item.type === 'EXPIRED' ? 'warning'
       : item.type === 'NEAR_EXPIRY' || item.type === 'PAYMENT_DUE' ? 'warning' : 'info';
+    const toastId = `toast-${item.id}`;
     setToasts((current) => [...current, {
-      id: `toast-${item.id}`,
+      id: toastId,
       type: toastType,
       title: item.title,
       message: item.message,
     }]);
+    window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== toastId));
+    }, 5000);
 
-    // Service-worker Web Push displays desktop notifications in background/closed states.
-  }, []);
+    // When the user has not enabled Web Push, show an OS notification while this tab
+    // is backgrounded. With Push enabled, the service worker handles the OS notification.
+    if (
+      !pushEnabled &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden' &&
+      'Notification' in window &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        const browserNotification = new Notification('MediCare ERP', {
+          body: 'You have a new pharmacy management alert.',
+          tag: item.id,
+        });
+        browserNotification.onclick = () => {
+          window.focus();
+          if (item.link?.startsWith('/')) window.location.assign(item.link);
+          browserNotification.close();
+        };
+      } catch {
+        // Browser push requires a registered service worker and VAPID configuration.
+      }
+    }
+  }, [pushEnabled]);
 
   const showToast = useCallback((type: 'success' | 'error' | 'warning' | 'info', title: string, message?: string) => {
     const id = `toast-${Date.now()}-${Math.random()}`;

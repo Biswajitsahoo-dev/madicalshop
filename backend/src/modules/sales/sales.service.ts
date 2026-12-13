@@ -2,15 +2,22 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSaleDto } from './dto/sale.dto';
-import { PaymentStatus, PaymentMethod, LedgerEntryType, PrescriptionType } from '@prisma/client';
+import { PaymentStatus, PaymentMethod, LedgerEntryType, PrescriptionType, NotificationType } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class SalesService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(SalesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async create(tenantId: string, storeId: string, cashierId: string, dto: CreateSaleDto) {
     if (!dto.items || dto.items.length === 0) {
@@ -28,7 +35,7 @@ export class SalesService {
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const invoiceNumber = `INV-${dateStr}-${randomSuffix}`;
 
-    return this.prisma.$transaction(async (tx) => {
+    const sale = await this.prisma.$transaction(async (tx) => {
       let subtotalDec = new Decimal(0);
       let totalTaxDec = new Decimal(0);
       const saleItemsToCreate: any[] = [];
@@ -221,6 +228,28 @@ export class SalesService {
 
       return sale;
     });
+
+    if (sale.paymentStatus === PaymentStatus.UNPAID || sale.paymentStatus === PaymentStatus.PARTIAL) {
+      const outstanding = new Decimal(sale.totalAmount.toString())
+        .minus(new Decimal(sale.paidAmount.toString()));
+      if (outstanding.greaterThan(0)) {
+        void this.notificationsService.create(tenantId, {
+          type: NotificationType.PAYMENT_DUE,
+          title: 'Customer payment due',
+          message: `Invoice ${sale.invoiceNumber} has an outstanding balance of ₹${outstanding.toFixed(2)}.`,
+          link: '/customers',
+          storeId,
+        }).catch((error: any) => {
+          this.logger.error('Failed to create customer payment notification.', error?.stack);
+        });
+      }
+    }
+
+    void this.notificationsService.scanStoreInventoryAlerts(tenantId, storeId).catch((error: any) => {
+      this.logger.error('Failed to create inventory alerts after sale.', error?.stack);
+    });
+
+    return sale;
   }
 
   async findAll(tenantId: string, storeId?: string) {

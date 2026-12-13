@@ -45,6 +45,8 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'ALL' | 'UNREAD'>('ALL');
+  const [testingNotification, setTestingNotification] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
   const { markAllAsRead, markAsRead: markContextAsRead, browserPermission, pushEnabled, enablePushNotifications, disablePushNotifications, notifications: contextNotifications } = useNotifications();
 
   const loadNotifications = useCallback(async () => {
@@ -66,6 +68,19 @@ export default function NotificationsPage() {
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
+
+  const sendTestNotification = async () => {
+    setTestingNotification(true);
+    setTestError(null);
+    try {
+      await api.sendTestNotification();
+      await loadNotifications();
+    } catch (error: any) {
+      setTestError(error?.message || 'Could not send test notification.');
+    } finally {
+      setTestingNotification(false);
+    }
+  };
 
   const markRead = async (id: string) => {
     setNotifications((prev) =>
@@ -130,6 +145,14 @@ export default function NotificationsPage() {
             {browserPermission === 'denied' ? ' Permission is blocked in browser settings.' : ''}
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => void sendTestNotification()}
+            disabled={testingNotification}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {testingNotification ? 'Sending test...' : 'Send test alert'}
+          </button>
         {pushEnabled ? (
           <button
             onClick={() => void disablePushNotifications().catch((error) => window.alert(error.message))}
@@ -146,7 +169,9 @@ export default function NotificationsPage() {
             Enable desktop alerts
           </button>
         )}
+        </div>
       </div>
+      {testError && <p role="alert" className="text-xs text-rose-600">{testError}</p>}
 
       {/* Filter Tabs */}
       <div className="flex gap-2">
