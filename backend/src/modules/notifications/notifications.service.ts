@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  BadRequestException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -169,7 +170,7 @@ export class NotificationsService {
     );
     if (endpointUrl.protocol !== 'https:' || endpointUrl.port && endpointUrl.port !== '443'
       || endpointUrl.username || endpointUrl.password || !isTrustedPushHost) {
-      throw new ServiceUnavailableException('Unsupported browser push endpoint');
+      throw new BadRequestException('Unsupported browser push endpoint');
     }
 
     const endpointHash = createHash('sha256').update(dto.endpoint).digest('hex');
