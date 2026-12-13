@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { NotificationType, PaymentStatus } from '@prisma/client';
 import { createHash } from 'crypto';
+import Decimal from 'decimal.js';
 import * as webpush from 'web-push';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -275,7 +276,7 @@ export class NotificationsService {
       dueDate.setDate(dueDate.getDate() + purchase.supplier.creditPeriodDays);
       if (dueDate > now) continue;
 
-      const balance = purchase.balanceAmount.toString();
+      const balance = new Decimal(purchase.balanceAmount.toString()).toFixed(2);
       const didCreate = await this.createIfNotRecent(purchase.tenantId, {
         type: NotificationType.PAYMENT_DUE,
         title: 'Supplier payment overdue',
@@ -304,8 +305,9 @@ export class NotificationsService {
 
     for (const sale of unpaidSales) {
       scanned++;
-      const outstanding = Number(sale.totalAmount.toString()) - Number(sale.paidAmount.toString());
-      if (outstanding <= 0) continue;
+      const outstanding = new Decimal(sale.totalAmount.toString())
+        .minus(new Decimal(sale.paidAmount.toString()));
+      if (!outstanding.greaterThan(0)) continue;
       const didCreate = await this.createIfNotRecent(sale.tenantId, {
         type: NotificationType.PAYMENT_DUE,
         title: 'Customer payment overdue',
