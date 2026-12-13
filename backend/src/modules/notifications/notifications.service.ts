@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { NotificationType } from '@prisma/client';
 import { createHash } from 'crypto';
 import * as webpush from 'web-push';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -142,6 +143,103 @@ export class NotificationsService {
       },
       data: { isRead: true },
     });
+  }
+
+  /**
+   * Creates stock/expiry alerts after inventory changes. Repeated unresolved alerts
+   * are throttled per batch for 24 hours to avoid flooding users.
+   */
+  async scanStoreInventoryAlerts(tenantId: string, storeId: string) {
+    const inventories = await this.prisma.inventory.findMany({
+      where: { tenantId, storeId },
+      include: {
+        medicine: { select: { id: true, name: true, reorderLevel: true } },
+        batch: { select: { id: true, batchNumber: true, expiryDate: true } },
+      },
+    });
+
+    const now = new Date();
+    const nearExpiryLimit = new Date(now);
+    nearExpiryLimit.setDate(nearExpiryLimit.getDate() + 30);
+    let created = 0;
+
+    for (const inventory of inventories) {
+      const medicineName = inventory.medicine.name;
+      const batchNumber = inventory.batch.batchNumber;
+
+      if (inventory.quantity <= inventory.medicine.reorderLevel) {
+        const didCreate = await this.createIfNotRecent(tenantId, {
+          type: NotificationType.LOW_STOCK,
+          title: 'Low stock alert',
+          message: `${medicineName} (Batch ${batchNumber}) has ${inventory.quantity} units; reorder level is ${inventory.medicine.reorderLevel}.`,
+          link: '/inventory',
+          storeId,
+        });
+        if (didCreate) created++;
+      }
+
+      if (inventory.quantity > 0) {
+        const expiryDate = new Date(inventory.batch.expiryDate);
+        if (expiryDate < now) {
+          const didCreate = await this.createIfNotRecent(tenantId, {
+            type: NotificationType.EXPIRED,
+            title: 'Expired medicine alert',
+            message: `${medicineName} (Batch ${batchNumber}) is expired and has ${inventory.quantity} units remaining.`,
+            link: '/inventory',
+            storeId,
+          });
+          if (didCreate) created++;
+        } else if (expiryDate <= nearExpiryLimit) {
+          const didCreate = await this.createIfNotRecent(tenantId, {
+            type: NotificationType.NEAR_EXPIRY,
+            title: 'Medicine nearing expiry',
+            message: `${medicineName} (Batch ${batchNumber}) is nearing expiry on ${expiryDate.toISOString().slice(0, 10)}.`,
+            link: '/inventory',
+            storeId,
+          });
+          if (didCreate) created++;
+        }
+      }
+    }
+
+    return { scanned: inventories.length, created };
+  }
+
+  async scanAllStoresForInventoryAlerts() {
+    const stores = await this.prisma.store.findMany({
+      where: { isActive: true, tenant: { isActive: true } },
+      select: { id: true, tenantId: true },
+    });
+
+    let scanned = 0;
+    let created = 0;
+    for (const store of stores) {
+      const result = await this.scanStoreInventoryAlerts(store.tenantId, store.id);
+      scanned += result.scanned;
+      created += result.created;
+    }
+    return { stores: stores.length, scanned, created };
+  }
+
+  private async createIfNotRecent(
+    tenantId: string,
+    dto: CreateNotificationDto,
+  ): Promise<boolean> {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const existing = await this.prisma.notification.findFirst({
+      where: {
+        tenantId,
+        storeId: dto.storeId || null,
+        userId: dto.userId || null,
+        type: dto.type,
+        message: dto.message,
+        createdAt: { gte: since },
+      },
+      select: { id: true },
+    });
+    if (existing) return false;
+    await this.create(tenantId, dto);
+    return true;
   }
 
   getVapidPublicKey() {
