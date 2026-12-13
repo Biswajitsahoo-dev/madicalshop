@@ -2,13 +2,13 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSaleDto } from './dto/sale.dto';
 import { PaymentStatus, PaymentMethod, LedgerEntryType, PrescriptionType } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { NotificationsService } from '../notifications/notifications.service';
-import { Logger } from '@nestjs/common';
 
 @Injectable()
 export class SalesService {
@@ -228,6 +228,22 @@ export class SalesService {
 
       return sale;
     });
+
+    if (sale.paymentStatus === PaymentStatus.UNPAID || sale.paymentStatus === PaymentStatus.PARTIAL) {
+      const outstanding = new Decimal(sale.totalAmount.toString())
+        .minus(new Decimal(sale.paidAmount.toString()));
+      if (outstanding.greaterThan(0)) {
+        void this.notificationsService.create(tenantId, {
+          type: 'PAYMENT_DUE' as any,
+          title: 'Customer payment due',
+          message: `Invoice ${sale.invoiceNumber} has an outstanding balance of ₹${outstanding.toFixed(2)}.`,
+          link: '/customers',
+          storeId,
+        }).catch((error: any) => {
+          this.logger.error('Failed to create customer payment notification.', error?.stack);
+        });
+      }
+    }
 
     void this.notificationsService.scanStoreInventoryAlerts(tenantId, storeId).catch((error: any) => {
       this.logger.error('Failed to create inventory alerts after sale.', error?.stack);
