@@ -1533,6 +1533,14 @@ class ApiClient {
     await this.request<void>('/notifications/read-all', { method: 'PATCH' });
   }
 
+  async sendTestNotification(): Promise<void> {
+    const token = this.getToken();
+    if (!token || token.startsWith('demo_jwt_token_')) {
+      throw new Error('Sign in with a backend account to test notifications.');
+    }
+    await this.request('/notifications/test', { method: 'POST' });
+  }
+
   async getPushVapidPublicKey(): Promise<string> {
     const token = this.getToken();
     if (!token || token.startsWith('demo_jwt_token_')) {
