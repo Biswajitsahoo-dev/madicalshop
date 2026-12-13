@@ -10,8 +10,6 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'MediCare ERP';
   const options = {
     body: data.body || 'You have a new alert.',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
     tag: data.tag || 'medicare-notification',
     data: { url: data.url || '/notifications' },
     renotify: false,
