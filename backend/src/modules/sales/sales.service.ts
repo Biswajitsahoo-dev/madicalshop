@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateSaleDto } from './dto/sale.dto';
-import { PaymentStatus, PaymentMethod, LedgerEntryType, PrescriptionType } from '@prisma/client';
+import { PaymentStatus, PaymentMethod, LedgerEntryType, PrescriptionType, NotificationType } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -234,7 +234,7 @@ export class SalesService {
         .minus(new Decimal(sale.paidAmount.toString()));
       if (outstanding.greaterThan(0)) {
         void this.notificationsService.create(tenantId, {
-          type: 'PAYMENT_DUE' as any,
+          type: NotificationType.PAYMENT_DUE,
           title: 'Customer payment due',
           message: `Invoice ${sale.invoiceNumber} has an outstanding balance of ₹${outstanding.toFixed(2)}.`,
           link: '/customers',
