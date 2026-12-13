@@ -123,12 +123,16 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     const toastType = item.type === 'LOW_STOCK' || item.type === 'EXPIRED' ? 'warning'
       : item.type === 'NEAR_EXPIRY' || item.type === 'PAYMENT_DUE' ? 'warning' : 'info';
+    const toastId = `toast-${item.id}`;
     setToasts((current) => [...current, {
-      id: `toast-${item.id}`,
+      id: toastId,
       type: toastType,
       title: item.title,
       message: item.message,
     }]);
+    window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== toastId));
+    }, 5000);
 
     // Service-worker Web Push displays desktop notifications in background/closed states.
   }, []);
