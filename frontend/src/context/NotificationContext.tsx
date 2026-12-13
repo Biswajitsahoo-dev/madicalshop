@@ -130,23 +130,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       message: item.message,
     }]);
 
-    if (typeof window !== 'undefined' && document.visibilityState === 'hidden'
-      && 'Notification' in window && Notification.permission === 'granted') {
-      try {
-        const notification = new Notification('MediCare ERP', {
-          body: 'You have a new pharmacy management alert.',
-          tag: item.id,
-          icon: '/icons/icon-192.png',
-        });
-        notification.onclick = () => {
-          window.focus();
-          if (item.link?.startsWith('/')) window.location.assign(item.link);
-          notification.close();
-        };
-      } catch {
-        // The service worker push handles notifications when the app is closed.
-      }
-    }
+    // Service-worker Web Push displays desktop notifications in background/closed states.
   }, []);
 
   const showToast = useCallback((type: 'success' | 'error' | 'warning' | 'info', title: string, message?: string) => {
