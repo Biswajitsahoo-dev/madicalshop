@@ -1510,36 +1510,50 @@ class ApiClient {
 
   // --- Notifications ---
   async getNotifications(): Promise<import('@/types').NotificationItem[]> {
-    try {
-      const data = await this.request<any[]>('/notifications');
-      return (data || []).map((n: any) => ({
-        id: n.id,
-        title: n.title,
-        message: n.message,
-        type: n.type || 'SYSTEM',
-        timestamp: n.createdAt || n.timestamp || new Date().toISOString(),
-        read: Boolean(n.isRead ?? n.read ?? false),
-        link: n.link,
-      }));
-    } catch {
-      return [];
-    }
+    const data = await this.request<any[]>('/notifications');
+    return (data || []).map((n: any) => ({
+      id: n.id,
+      title: n.title,
+      message: n.message,
+      type: n.type || 'SYSTEM',
+      timestamp: n.createdAt || n.timestamp || new Date().toISOString(),
+      read: Boolean(n.isRead ?? n.read ?? false),
+      link: n.link,
+    }));
   }
 
   async markNotificationRead(id: string): Promise<void> {
-    try {
-      await this.request<void>(`/notifications/${id}/read`, { method: 'PATCH' });
-    } catch {
-      // Silently handled for offline mode
-    }
+    await this.request<void>(`/notifications/${id}/read`, { method: 'PATCH' });
   }
 
   async markAllNotificationsRead(): Promise<void> {
-    try {
-      await this.request<void>('/notifications/read-all', { method: 'PATCH' });
-    } catch {
-      // Silently handled for offline mode
+    await this.request<void>('/notifications/read-all', { method: 'PATCH' });
+  }
+
+  async getPushVapidPublicKey(): Promise<string> {
+    const result = await this.request<{ publicKey: string }>('/notifications/push/vapid-public-key');
+    return result.publicKey;
+  }
+
+  async savePushSubscription(subscription: PushSubscription): Promise<void> {
+    const json = subscription.toJSON();
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+      throw new Error('Browser returned an incomplete push subscription');
     }
+    await this.request('/notifications/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify({
+        endpoint: json.endpoint,
+        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+      }),
+    });
+  }
+
+  async removePushSubscription(endpoint: string): Promise<void> {
+    await this.request('/notifications/push/subscribe', {
+      method: 'DELETE',
+      body: JSON.stringify({ endpoint }),
+    });
   }
 }
 

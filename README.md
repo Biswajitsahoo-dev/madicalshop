@@ -96,3 +96,28 @@ npm run dev
   npx tsc --noEmit     # 0 errors
   npm run build        # 18 static pages generated cleanly
   ```
+
+## Browser & Desktop Push Notifications
+
+The notification module supports in-app updates, Socket.IO delivery, and Web Push through a service worker. Browser push requires HTTPS in production (localhost is allowed for local development).
+
+1. Install dependencies from the repository root with `npm install` (this updates the root npm lockfile after the backend dependency change).
+2. Generate VAPID keys from the backend package:
+   ```bash
+   cd backend
+   npx web-push generate-vapid-keys
+   ```
+3. Add the generated values to `backend/.env` (never commit the private key):
+   ```env
+   VAPID_PUBLIC_KEY="your-public-key"
+   VAPID_PRIVATE_KEY="your-private-key"
+   VAPID_SUBJECT="mailto:admin@your-domain.example"
+   ```
+4. Apply the Prisma migration and regenerate the client:
+   ```bash
+   npx prisma migrate deploy
+   npx prisma generate
+   ```
+5. Restart the backend and frontend, sign in with a real backend account, open **Notifications**, and select **Enable desktop alerts**. Allow the browser permission prompt.
+
+Push payloads intentionally use a generic message and do not expose medicine, customer, prescription, or payment details on the lock screen. Each browser subscription is associated with the authenticated tenant and user. If VAPID keys are absent, in-app and Socket.IO notifications continue to work while Web Push remains disabled.

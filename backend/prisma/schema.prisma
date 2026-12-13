@@ -140,6 +140,7 @@ model Tenant {
   returns            Return[]
   payments           Payment[]
   notifications      Notification[]
+  pushSubscriptions   PushSubscription[]
   auditLogs          AuditLog[]
 
   @@map("tenants")
@@ -243,6 +244,7 @@ model User {
   stockAdjustments   StockAdjustment[]
   sales              Sale[]         @relation("SaleCashier")
   notifications      Notification[]
+  pushSubscriptions   PushSubscription[]
   auditLogs          AuditLog[]
 
   @@unique([tenantId, email])
@@ -792,6 +794,26 @@ model Notification {
   @@index([userId])
   @@index([isRead])
   @@map("notifications")
+}
+
+model PushSubscription {
+  id           String   @id @default(uuid())
+  tenantId     String   @db.VarChar(191)
+  userId       String   @db.VarChar(191)
+  storeId      String?  @db.VarChar(191)
+  endpoint     String   @db.Text
+  endpointHash String   @unique @db.VarChar(64)
+  p256dh       String   @db.VarChar(255)
+  auth         String   @db.VarChar(255)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId])
+  @@index([tenantId, storeId])
+  @@map("push_subscriptions")
 }
 
 model AuditLog {
