@@ -144,8 +144,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       Notification.permission === 'granted'
     ) {
       try {
-        const browserNotification = new Notification(item.title, {
-          body: item.message,
+        const browserNotification = new Notification('MediCare ERP', {
+          body: 'You have a new pharmacy management alert.',
           tag: item.id,
         });
         browserNotification.onclick = () => {
