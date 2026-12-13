@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import { PushSubscriptionDto } from './dto/push-subscription.dto';
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
   private readonly vapidPublicKey: string;
   private readonly vapidConfigured: boolean;
 
@@ -29,12 +31,8 @@ export class NotificationsService {
       webpush.setVapidDetails(subject, this.vapidPublicKey, privateKey);
     } else {
       // Push delivery stays disabled until deployment-specific VAPID keys are configured.
-      this.loggerWarnMissingVapid();
+      this.logger.warn('Web Push is disabled: VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are not configured.');
     }
-  }
-
-  private loggerWarnMissingVapid() {
-    // Avoid logging secrets; a missing key is a deployment configuration issue.
   }
 
   private visibilityWhere(tenantId: string, userId: string, storeId?: string) {
@@ -98,7 +96,9 @@ export class NotificationsService {
       this.realtime.emitToTenant(tenantId, 'notifications:created', payload);
     }
 
-    void this.sendWebPush(notification);
+    void this.sendWebPush(notification).catch((error) => {
+      this.logger.error('Web Push delivery failed; the in-app notification was saved.', error?.stack);
+    });
     return notification;
   }
 
