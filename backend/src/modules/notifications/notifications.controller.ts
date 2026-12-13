@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { NotificationType } from '@prisma/client';
 import { NotificationsService } from './notifications.service';
 import { CreateNotificationDto } from './dto/notification.dto';
 import { PushSubscriptionDto } from './dto/push-subscription.dto';
@@ -10,6 +11,23 @@ import { CurrentStore, CurrentTenant, CurrentUser } from '../../common/decorator
 @Controller('notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
+
+  @Post('test')
+  @ApiOperation({ summary: 'Send a test notification to the currently signed-in user' })
+  sendTestNotification(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('sub') userId: string,
+    @CurrentStore() storeId: string | undefined,
+  ) {
+    return this.notificationsService.create(tenantId, {
+      type: NotificationType.SYSTEM_ALERT,
+      title: 'Test notification',
+      message: 'MediCare ERP notifications are connected successfully.',
+      link: '/notifications',
+      userId,
+      storeId,
+    });
+  }
 
   @Post()
   @ApiOperation({ summary: 'Create a system or inventory alert notification' })
