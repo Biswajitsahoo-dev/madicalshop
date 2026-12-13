@@ -10,17 +10,28 @@ export class RealtimeService {
     this.server = server;
   }
 
-  emitToTenant(tenantId: string, event: string, payload: any) {
+  private emitToRoom(room: string, event: string, payload: any) {
     if (!this.server) {
       this.logger.debug(`Socket server not initialized. Skipping event: ${event}`);
       return;
     }
-    const room = `tenant_${tenantId}`;
     this.server.to(room).emit(event, {
       ...payload,
-      timestamp: new Date().toISOString(),
+      timestamp: payload?.timestamp || new Date().toISOString(),
     });
     this.logger.log(`Emitted [${event}] to ${room}`);
+  }
+
+  emitToTenant(tenantId: string, event: string, payload: any) {
+    this.emitToRoom(`tenant_${tenantId}`, event, payload);
+  }
+
+  emitToUser(userId: string, event: string, payload: any) {
+    this.emitToRoom(`user_${userId}`, event, payload);
+  }
+
+  emitToStore(tenantId: string, storeId: string, event: string, payload: any) {
+    this.emitToRoom(`tenant_${tenantId}_store_${storeId}`, event, payload);
   }
 
   notifySaleCreated(tenantId: string, storeId: string, saleData: any) {

@@ -17,6 +17,7 @@ const ICONS: Record<NotificationItem['type'], React.ReactNode> = {
   NEW_PURCHASE: <ShoppingCart className="w-4 h-4 text-blue-600" />,
   PAYMENT_DUE: <Bell className="w-4 h-4 text-violet-600" />,
   SYSTEM: <Bell className="w-4 h-4 text-slate-600" />,
+  SYSTEM_ALERT: <Bell className="w-4 h-4 text-slate-600" />,
 };
 
 const BG: Record<NotificationItem['type'], string> = {
@@ -27,6 +28,7 @@ const BG: Record<NotificationItem['type'], string> = {
   NEW_PURCHASE: 'bg-blue-50 border-blue-200',
   PAYMENT_DUE: 'bg-violet-50 border-violet-200',
   SYSTEM: 'bg-slate-50 border-slate-200',
+  SYSTEM_ALERT: 'bg-slate-50 border-slate-200',
 };
 
 function timeAgo(ts: string): string {
@@ -43,7 +45,9 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'ALL' | 'UNREAD'>('ALL');
-  const { markAllAsRead } = useNotifications();
+  const [testingNotification, setTestingNotification] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
+  const { markAllAsRead, markAsRead: markContextAsRead, browserPermission, pushEnabled, enablePushNotifications, disablePushNotifications, notifications: contextNotifications } = useNotifications();
 
   const loadNotifications = useCallback(async () => {
     setLoading(true);
@@ -58,20 +62,36 @@ export default function NotificationsPage() {
   }, []);
 
   useEffect(() => {
+    setNotifications(contextNotifications);
+  }, [contextNotifications]);
+
+  useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
+
+  const sendTestNotification = async () => {
+    setTestingNotification(true);
+    setTestError(null);
+    try {
+      await api.sendTestNotification();
+      await loadNotifications();
+    } catch (error: any) {
+      setTestError(error?.message || 'Could not send test notification.');
+    } finally {
+      setTestingNotification(false);
+    }
+  };
 
   const markRead = async (id: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
-    await api.markNotificationRead(id).catch(() => {});
+    markContextAsRead(id);
   };
 
   const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     markAllAsRead();
-    await api.markAllNotificationsRead().catch(() => {});
   };
 
   const dismiss = (id: string) => {
@@ -116,6 +136,42 @@ export default function NotificationsPage() {
           )}
         </div>
       </div>
+
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-slate-900">Desktop notifications</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {pushEnabled ? 'This browser is subscribed to push alerts.' : 'Enable browser push to receive alerts when this website is closed.'}
+            {browserPermission === 'denied' ? ' Permission is blocked in browser settings.' : ''}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => void sendTestNotification()}
+            disabled={testingNotification}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {testingNotification ? 'Sending test...' : 'Send test alert'}
+          </button>
+        {pushEnabled ? (
+          <button
+            onClick={() => void disablePushNotifications().catch((error) => window.alert(error.message))}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Disable desktop alerts
+          </button>
+        ) : (
+          <button
+            onClick={() => void enablePushNotifications().catch((error) => window.alert(error.message))}
+            disabled={browserPermission === 'denied'}
+            className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Enable desktop alerts
+          </button>
+        )}
+        </div>
+      </div>
+      {testError && <p role="alert" className="text-xs text-rose-600">{testError}</p>}
 
       {/* Filter Tabs */}
       <div className="flex gap-2">
