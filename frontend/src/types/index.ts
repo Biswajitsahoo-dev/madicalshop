@@ -283,7 +283,7 @@ export interface NotificationItem {
   id: string;
   title: string;
   message: string;
-  type: 'LOW_STOCK' | 'NEAR_EXPIRY' | 'EXPIRED' | 'NEW_SALE' | 'NEW_PURCHASE' | 'PAYMENT_DUE' | 'SYSTEM';
+  type: 'LOW_STOCK' | 'NEAR_EXPIRY' | 'EXPIRED' | 'NEW_SALE' | 'NEW_PURCHASE' | 'PAYMENT_DUE' | 'SYSTEM' | 'SYSTEM_ALERT';
   timestamp: string;
   read: boolean;
   link?: string;
