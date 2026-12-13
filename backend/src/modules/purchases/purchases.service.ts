@@ -215,7 +215,7 @@ export class PurchasesService {
       // 3. Update Supplier Outstanding Balance
       if (balanceAmountDec.greaterThan(0)) {
         await tx.supplier.update({
-          where: { id: dto.supplierId },
+          where: { id: supplierId },
           data: {
             currentBalance: {
               increment: balanceAmountDec.toFixed(2),
