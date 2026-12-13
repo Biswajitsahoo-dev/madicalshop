@@ -156,6 +156,22 @@ export class NotificationsService {
     storeId: string | undefined,
     dto: PushSubscriptionDto,
   ) {
+    const endpointUrl = new URL(dto.endpoint);
+    const allowedPushHosts = [
+      'fcm.googleapis.com',
+      'push.services.mozilla.com',
+      'updates.push.services.mozilla.com',
+      'push.apple.com',
+      'notify.windows.com',
+    ];
+    const isTrustedPushHost = allowedPushHosts.some(
+      (host) => endpointUrl.hostname === host || endpointUrl.hostname.endsWith(`.${host}`),
+    );
+    if (endpointUrl.protocol !== 'https:' || endpointUrl.port && endpointUrl.port !== '443'
+      || endpointUrl.username || endpointUrl.password || !isTrustedPushHost) {
+      throw new ServiceUnavailableException('Unsupported browser push endpoint');
+    }
+
     const endpointHash = createHash('sha256').update(dto.endpoint).digest('hex');
     return this.prisma.pushSubscription.upsert({
       where: { endpointHash },
