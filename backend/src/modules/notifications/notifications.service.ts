@@ -18,7 +18,7 @@ import { PushSubscriptionDto } from './dto/push-subscription.dto';
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
   private readonly vapidPublicKey: string;
-  private readonly vapidConfigured: boolean;
+  private vapidConfigured: boolean;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -30,9 +30,15 @@ export class NotificationsService {
     const subject = this.config.get<string>('VAPID_SUBJECT') || 'mailto:admin@medicare-erp.local';
     this.vapidConfigured = Boolean(this.vapidPublicKey && privateKey);
     if (this.vapidConfigured) {
-      webpush.setVapidDetails(subject, this.vapidPublicKey, privateKey);
+      try {
+        webpush.setVapidDetails(subject, this.vapidPublicKey, privateKey);
+      } catch (error: any) {
+        this.vapidConfigured = false;
+        this.logger.error(
+          `Web Push disabled because the VAPID configuration is invalid: ${error?.message || 'Unknown error'}`,
+        );
+      }
     } else {
-      // Push delivery stays disabled until deployment-specific VAPID keys are configured.
       this.logger.warn('Web Push is disabled: VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are not configured.');
     }
   }
@@ -356,6 +362,10 @@ export class NotificationsService {
         } catch (error: any) {
           if (error?.statusCode === 404 || error?.statusCode === 410) {
             await this.prisma.pushSubscription.delete({ where: { id: subscription.id } });
+          } else {
+            this.logger.warn(
+              `Web Push provider rejected a notification (status ${error?.statusCode || 'unknown'}): ${error?.message || 'unknown error'}`,
+            );
           }
         }
       }),
