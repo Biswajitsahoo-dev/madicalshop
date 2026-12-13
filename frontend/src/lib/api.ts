@@ -1510,6 +1510,9 @@ class ApiClient {
 
   // --- Notifications ---
   async getNotifications(): Promise<import('@/types').NotificationItem[]> {
+    const token = this.getToken();
+    // Demo/offline sessions must not send an unauthenticated request that clears the demo token.
+    if (!token || token.startsWith('demo_jwt_token_')) return [];
     const data = await this.request<any[]>('/notifications');
     return (data || []).map((n: any) => ({
       id: n.id,
@@ -1531,11 +1534,19 @@ class ApiClient {
   }
 
   async getPushVapidPublicKey(): Promise<string> {
+    const token = this.getToken();
+    if (!token || token.startsWith('demo_jwt_token_')) {
+      throw new Error('Sign in with a backend account to enable desktop notifications.');
+    }
     const result = await this.request<{ publicKey: string }>('/notifications/push/vapid-public-key');
     return result.publicKey;
   }
 
   async savePushSubscription(subscription: PushSubscription): Promise<void> {
+    const token = this.getToken();
+    if (!token || token.startsWith('demo_jwt_token_')) {
+      throw new Error('Sign in with a backend account to enable desktop notifications.');
+    }
     const json = subscription.toJSON();
     if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
       throw new Error('Browser returned an incomplete push subscription');
@@ -1550,6 +1561,8 @@ class ApiClient {
   }
 
   async removePushSubscription(endpoint: string): Promise<void> {
+    const token = this.getToken();
+    if (!token || token.startsWith('demo_jwt_token_')) return;
     await this.request('/notifications/push/subscribe', {
       method: 'DELETE',
       body: JSON.stringify({ endpoint }),
