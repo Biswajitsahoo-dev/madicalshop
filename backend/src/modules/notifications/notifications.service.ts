@@ -6,7 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NotificationType } from '@prisma/client';
+import { NotificationType, PaymentStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import * as webpush from 'web-push';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -241,7 +241,82 @@ export class NotificationsService {
       scanned += result.scanned;
       created += result.created;
     }
-    return { stores: stores.length, scanned, created };
+
+    const paymentAlerts = await this.scanPaymentDueAlerts();
+    created += paymentAlerts.created;
+
+    return {
+      stores: stores.length,
+      scanned,
+      paymentRecords: paymentAlerts.scanned,
+      created,
+    };
+  }
+
+  private async scanPaymentDueAlerts() {
+    const now = new Date();
+    let created = 0;
+    let scanned = 0;
+
+    const overduePurchases = await this.prisma.purchase.findMany({
+      where: {
+        paymentStatus: { in: [PaymentStatus.UNPAID, PaymentStatus.PARTIAL] },
+        balanceAmount: { gt: 0 },
+        tenant: { isActive: true },
+      },
+      include: {
+        supplier: { select: { name: true, creditPeriodDays: true } },
+      },
+    });
+
+    for (const purchase of overduePurchases) {
+      scanned++;
+      const dueDate = new Date(purchase.invoiceDate);
+      dueDate.setDate(dueDate.getDate() + purchase.supplier.creditPeriodDays);
+      if (dueDate > now) continue;
+
+      const balance = purchase.balanceAmount.toString();
+      const didCreate = await this.createIfNotRecent(purchase.tenantId, {
+        type: NotificationType.PAYMENT_DUE,
+        title: 'Supplier payment overdue',
+        message: `Supplier invoice ${purchase.invoiceNumber} for ${purchase.supplier.name} is overdue; outstanding amount ₹${balance}.`,
+        link: '/suppliers',
+        storeId: purchase.storeId,
+      });
+      if (didCreate) created++;
+    }
+
+    const unpaidSales = await this.prisma.sale.findMany({
+      where: {
+        paymentStatus: { in: [PaymentStatus.UNPAID, PaymentStatus.PARTIAL] },
+        tenant: { isActive: true },
+        saleDate: { lte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+      },
+      select: {
+        id: true,
+        tenantId: true,
+        storeId: true,
+        invoiceNumber: true,
+        totalAmount: true,
+        paidAmount: true,
+      },
+    });
+
+    for (const sale of unpaidSales) {
+      scanned++;
+      const outstanding = Number(sale.totalAmount.toString()) - Number(sale.paidAmount.toString());
+      if (outstanding <= 0) continue;
+      const didCreate = await this.createIfNotRecent(sale.tenantId, {
+        type: NotificationType.PAYMENT_DUE,
+        title: 'Customer payment overdue',
+        message: `Invoice ${sale.invoiceNumber} has an outstanding balance of ₹${outstanding.toFixed(2)}.`,
+        link: '/customers',
+        storeId: sale.storeId,
+      });
+      if (didCreate) created++;
+    }
+
+    return { scanned, created };
   }
 
   private async createIfNotRecent(
