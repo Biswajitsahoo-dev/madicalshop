@@ -2,15 +2,22 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StockAdjustmentDto, StockTransferDto } from './dto/inventory.dto';
 import { StockTransferStatus, BatchStatus } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class InventoryService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(InventoryService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async getInventory(tenantId: string, storeId?: string, search?: string) {
     const where: any = {
@@ -192,7 +199,7 @@ export class InventoryService {
       throw new BadRequestException('Stock adjustment cannot result in negative inventory quantity');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // 1. Update inventory
       const updatedInv = await tx.inventory.update({
         where: { id: inventory.id },
@@ -218,6 +225,11 @@ export class InventoryService {
 
       return { inventory: updatedInv, adjustment };
     });
+
+    void this.notificationsService.scanStoreInventoryAlerts(tenantId, storeId).catch((error: any) => {
+      this.logger.error('Failed to create inventory alerts after stock adjustment.', error?.stack);
+    });
+    return result;
   }
 
   async transferStock(tenantId: string, fromStoreId: string, dto: StockTransferDto) {
@@ -238,7 +250,7 @@ export class InventoryService {
       throw new BadRequestException('Insufficient stock available for transfer');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const transfer = await this.prisma.$transaction(async (tx) => {
       // Deduct from source
       await tx.inventory.update({
         where: { id: sourceInv.id },
@@ -315,5 +327,13 @@ export class InventoryService {
 
       return transfer;
     });
+
+    void this.notificationsService.scanStoreInventoryAlerts(tenantId, fromStoreId).catch((error: any) => {
+      this.logger.error('Failed to create inventory alerts for source store after transfer.', error?.stack);
+    });
+    void this.notificationsService.scanStoreInventoryAlerts(tenantId, dto.toStoreId).catch((error: any) => {
+      this.logger.error('Failed to create inventory alerts for destination store after transfer.', error?.stack);
+    });
+    return transfer;
   }
 }
