@@ -13,10 +13,7 @@ import { RealtimeService } from './realtime.service';
 
 @WebSocketGateway({
   namespace: '/realtime',
-  cors: {
-    origin: '*',
-    credentials: true,
-  },
+  cors: { origin: '*', credentials: true },
 })
 export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
@@ -32,7 +29,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
   afterInit(server: Server) {
     this.realtimeService.setServer(server);
-    this.logger.log('✅ Socket.IO Gateway initialized on namespace: /realtime');
+    this.logger.log('Socket.IO Gateway initialized on namespace: /realtime');
   }
 
   async handleConnection(client: Socket) {
@@ -43,7 +40,6 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         (client.handshake.query?.token as string);
 
       if (!token) {
-        this.logger.warn(`Client ${client.id} disconnected: Missing authorization token`);
         client.disconnect();
         return;
       }
@@ -53,13 +49,17 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         'medicare_super_secret_access_key_min32chars';
       const payload = this.jwtService.verify(token, { secret });
 
-      // Join tenant-isolated room
+      if (!payload?.sub || !payload?.tenantId) {
+        client.disconnect();
+        return;
+      }
+
       const tenantRoom = `tenant_${payload.tenantId}`;
-      client.join(tenantRoom);
+      const userRoom = `user_${payload.sub}`;
+      await client.join([tenantRoom, userRoom]);
 
       if (payload.storeId) {
-        const storeRoom = `store_${payload.storeId}`;
-        client.join(storeRoom);
+        await client.join(`tenant_${payload.tenantId}_store_${payload.storeId}`);
       }
 
       client.emit('realtime:connected', {
@@ -69,9 +69,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         userId: payload.sub,
       });
 
-      this.logger.log(`Client ${client.id} joined tenant room: ${tenantRoom}`);
-    } catch (err) {
-      this.logger.warn(`Client ${client.id} authentication failed: ${err.message}`);
+      this.logger.log(`Client ${client.id} authenticated for tenant ${payload.tenantId}`);
+    } catch (err: any) {
+      this.logger.warn(`Client ${client.id} authentication failed: ${err?.message || 'unknown error'}`);
       client.disconnect();
     }
   }
