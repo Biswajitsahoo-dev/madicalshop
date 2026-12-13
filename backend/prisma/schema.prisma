@@ -176,7 +176,6 @@ model Store {
   returns            Return[]
   payments           Payment[]
   notifications      Notification[]
-  pushSubscriptions   PushSubscription[]
   auditLogs          AuditLog[]
 
   @@unique([tenantId, branchCode])
@@ -245,6 +244,7 @@ model User {
   stockAdjustments   StockAdjustment[]
   sales              Sale[]         @relation("SaleCashier")
   notifications      Notification[]
+  pushSubscriptions   PushSubscription[]
   auditLogs          AuditLog[]
 
   @@unique([tenantId, email])
