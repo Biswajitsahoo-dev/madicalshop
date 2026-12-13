@@ -20,6 +20,7 @@ export default function ReturnsPage() {
   const [notes, setNotes] = useState('');
   const [processing, setProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -48,10 +49,13 @@ export default function ReturnsPage() {
     setReturnItems(init);
   };
 
+  const getUnitPrice = (item: any) => Number(item.sellingPrice ?? item.unitPrice ?? 0);
+  const getDiscount = (item: any) => Number(item.discountPercent ?? 0);
+
   const totalRefund = selectedSale
     ? selectedSale.items.reduce((acc, item, i) => {
         const q = returnItems[i]?.quantity || 0;
-        return acc + q * item.sellingPrice * (1 - item.discountPercent / 100);
+        return acc + q * getUnitPrice(item) * (1 - getDiscount(item) / 100);
       }, 0)
     : 0;
 
@@ -59,22 +63,32 @@ export default function ReturnsPage() {
     e.preventDefault();
     if (!selectedSale) return;
     setProcessing(true);
+    setErrorMsg('');
     try {
       const items = selectedSale.items
-        .map((item, i) => ({
-          medicineId: item.medicineId,
-          medicineName: item.medicineName,
-          batchNumber: item.batchNumber,
-          quantity: returnItems[i]?.quantity || 0,
-          unitPrice: item.sellingPrice,
-          refundAmount: (returnItems[i]?.quantity || 0) * item.sellingPrice * (1 - item.discountPercent / 100),
-          reason: (returnItems[i]?.reason || 'NOT_NEEDED') as any,
-          restock: returnItems[i]?.restock ?? true,
-        }))
+        .map((item, i) => {
+          const price = getUnitPrice(item);
+          const disc = getDiscount(item);
+          const qty = returnItems[i]?.quantity || 0;
+          return {
+            medicineId: item.medicineId,
+            batchId: (item as any).batchId,
+            saleItemId: (item as any).id,
+            medicineName: item.medicineName,
+            batchNumber: item.batchNumber,
+            quantity: qty,
+            unitPrice: price,
+            refundAmount: qty * price * (1 - disc / 100),
+            reason: (returnItems[i]?.reason || 'NOT_NEEDED') as any,
+            restock: returnItems[i]?.restock ?? true,
+          };
+        })
         .filter((item) => item.quantity > 0);
 
       await api.createReturn({
         originalInvoiceId: selectedSale.id,
+        saleId: selectedSale.id,
+        customerId: selectedSale.customerId,
         originalInvoiceNumber: selectedSale.invoiceNumber,
         customerName: selectedSale.customerName,
         customerPhone: selectedSale.customerPhone,
@@ -90,8 +104,9 @@ export default function ReturnsPage() {
       setInvoiceSearch('');
       setNotes('');
       setTimeout(() => { setSuccess(false); loadData(); }, 2000);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMsg(err?.message || 'Failed to process return');
     } finally {
       setProcessing(false);
     }
@@ -120,6 +135,13 @@ export default function ReturnsPage() {
         <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-emerald-800 text-sm font-semibold">
           <CheckCircle2 className="w-5 h-5 text-emerald-600" />
           Return processed successfully! Stock restored.
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="flex items-center gap-3 bg-rose-50 border border-rose-200 rounded-xl p-4 text-rose-800 text-sm font-semibold">
+          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+          {errorMsg}
         </div>
       )}
 
@@ -207,7 +229,7 @@ export default function ReturnsPage() {
                             />
                           </td>
                           <td className="py-3 px-4 font-semibold text-emerald-700">
-                            {formatCurrency((returnItems[i]?.quantity || 0) * item.sellingPrice * (1 - item.discountPercent / 100))}
+                            {formatCurrency((returnItems[i]?.quantity || 0) * getUnitPrice(item) * (1 - getDiscount(item) / 100))}
                           </td>
                         </tr>
                       ))}
@@ -246,7 +268,7 @@ export default function ReturnsPage() {
                   </div>
                   <button
                     type="submit"
-                    disabled={processing || totalRefund === 0}
+                    disabled={processing || totalRefund <= 0}
                     className="mt-4 w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-sm shadow transition disabled:opacity-50"
                   >
                     <RotateCcw className="w-4 h-4 inline mr-1" />
@@ -281,10 +303,10 @@ export default function ReturnsPage() {
                       <td className="py-3 px-4 font-mono text-blue-700">{r.originalInvoiceNumber}</td>
                       <td className="py-3 px-4 text-slate-500">{new Date(r.returnDate).toLocaleDateString('en-IN')}</td>
                       <td className="py-3 px-4 font-semibold text-slate-800">{r.customerName}</td>
-                      <td className="py-3 px-4 text-slate-600">{r.items.length} items</td>
-                      <td className="py-3 px-4 text-right font-bold text-rose-700">{formatCurrency(r.totalRefundAmount)}</td>
+                      <td className="py-3 px-4 text-slate-600">{Array.isArray(r.items) ? r.items.length : 0} items</td>
+                      <td className="py-3 px-4 text-right font-bold text-rose-700">{formatCurrency(Number(r.totalRefundAmount || 0))}</td>
                       <td className="py-3 px-4 text-center">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">{r.refundMethod.replace('_', ' ')}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">{(r.refundMethod || 'CASH').replace('_', ' ')}</span>
                       </td>
                       <td className="py-3 px-4 text-slate-600">{r.processedBy}</td>
                     </tr>

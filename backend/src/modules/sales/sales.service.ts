@@ -181,31 +181,42 @@ export class SalesService {
         });
       }
 
-      // If credit sale, record to CustomerLedger & update customer balance
+      // If credit sale, enforce credit limit, record to CustomerLedger & update customer balance
       if (dto.paymentMethod === PaymentMethod.CREDIT && dto.customerId) {
         const customer = await tx.customer.findUnique({ where: { id: dto.customerId } });
-        if (customer) {
-          const newBalance = new Decimal(customer.currentCreditBalance.toString()).plus(finalPayableDec);
-          
-          await tx.customer.update({
-            where: { id: dto.customerId },
-            data: { currentCreditBalance: newBalance.toFixed(2) },
-          });
-
-          await tx.customerLedger.create({
-            data: {
-              tenantId,
-              customerId: dto.customerId,
-              storeId,
-              saleId: sale.id,
-              entryType: LedgerEntryType.DEBIT,
-              amount: finalPayableDec.toFixed(2),
-              balanceAfter: newBalance.toFixed(2),
-              referenceNumber: invoiceNumber,
-              description: `POS Credit Sale Invoice #${invoiceNumber}`,
-            },
-          });
+        if (!customer) {
+          throw new NotFoundException('Customer profile not found');
         }
+
+        const currentBal = new Decimal(customer.currentCreditBalance.toString());
+        const creditLimit = new Decimal(customer.creditLimit.toString());
+        const newBalance = currentBal.plus(finalPayableDec);
+
+        if (newBalance.greaterThan(creditLimit)) {
+          const available = Decimal.max(0, creditLimit.minus(currentBal));
+          throw new BadRequestException(
+            `Credit limit exceeded for ${customer.name}. Limit: ₹${creditLimit.toFixed(2)}, Current Outstanding: ₹${currentBal.toFixed(2)}, Available: ₹${available.toFixed(2)}`,
+          );
+        }
+
+        await tx.customer.update({
+          where: { id: dto.customerId },
+          data: { currentCreditBalance: newBalance.toFixed(2) },
+        });
+
+        await tx.customerLedger.create({
+          data: {
+            tenantId,
+            customerId: dto.customerId,
+            storeId,
+            saleId: sale.id,
+            entryType: LedgerEntryType.DEBIT,
+            amount: finalPayableDec.toFixed(2),
+            balanceAfter: newBalance.toFixed(2),
+            referenceNumber: invoiceNumber,
+            description: `POS Credit Sale Invoice #${invoiceNumber}`,
+          },
+        });
       }
 
       return sale;

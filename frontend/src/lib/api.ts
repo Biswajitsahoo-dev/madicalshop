@@ -948,19 +948,47 @@ class ApiClient {
   // --- Customers ---
   async getCustomers(): Promise<Customer[]> {
     try {
-      return await this.request<Customer[]>('/customers');
+      const res = await this.request<any[]>('/customers');
+      const list = Array.isArray(res) ? res : [];
+      return list.map((c) => ({
+        ...c,
+        creditLimit: Number(c.creditLimit ?? 0),
+        currentCreditBalance: Number(c.currentCreditBalance ?? c.outstandingBalance ?? 0),
+        outstandingBalance: Number(c.outstandingBalance ?? c.currentCreditBalance ?? 0),
+      }));
     } catch {
       return this.getLocalData<Customer[]>('medicare_customers', INITIAL_CUSTOMERS);
     }
   }
 
   async createCustomer(data: Partial<Customer>): Promise<Customer> {
+    const cleanPayload: Record<string, any> = {
+      name: data.name?.trim() || '',
+      phone: data.phone?.trim() || '',
+      ...(data.email?.trim() ? { email: data.email.trim() } : {}),
+      ...(data.address?.trim() ? { address: data.address.trim() } : {}),
+      ...(data.city?.trim() ? { city: data.city.trim() } : {}),
+      ...(data.state?.trim() ? { state: data.state.trim() } : {}),
+      ...((data as any).pincode?.trim() ? { pincode: (data as any).pincode.trim() } : {}),
+      ...((data as any).gstin?.trim() ? { gstin: (data as any).gstin.trim() } : {}),
+      creditLimit: Number(data.creditLimit ?? 5000),
+    };
+
     try {
-      return await this.request<Customer>('/customers', {
+      const created = await this.request<any>('/customers', {
         method: 'POST',
-        body: JSON.stringify(data),
+        body: JSON.stringify(cleanPayload),
       });
-    } catch {
+      return {
+        ...created,
+        creditLimit: Number(created.creditLimit ?? 0),
+        currentCreditBalance: Number(created.currentCreditBalance ?? created.outstandingBalance ?? 0),
+        outstandingBalance: Number(created.outstandingBalance ?? created.currentCreditBalance ?? 0),
+      };
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const list = this.getLocalData<Customer[]>('medicare_customers', INITIAL_CUSTOMERS);
       const newCust: Customer = {
         id: `cust-${Date.now()}`,
@@ -1028,6 +1056,8 @@ class ApiClient {
               ...it,
               medicineName: it.medicineName || it.medicine?.name || 'Medicine',
               batchNumber: it.batchNumber || it.batch?.batchNumber || '—',
+              sellingPrice: Number(it.sellingPrice ?? it.unitPrice ?? 0),
+              unitPrice: Number(it.unitPrice ?? it.sellingPrice ?? 0),
               mrp: Number(it.mrp ?? it.batch?.mrp ?? it.unitPrice ?? 0),
               discountPercent: Number(it.discountPercent ?? 0),
               gstRate: Number(it.gstRate ?? 12),
@@ -1137,19 +1167,75 @@ class ApiClient {
   // --- Returns ---
   async getReturns(): Promise<ReturnInvoice[]> {
     try {
-      return await this.request<ReturnInvoice[]>('/returns');
+      const res = await this.request<any[]>('/returns');
+      const list = Array.isArray(res) ? res : [];
+      return list.map((r) => ({
+        ...r,
+        originalInvoiceId: r.originalInvoiceId || r.saleId || '',
+        originalInvoiceNumber: r.originalInvoiceNumber || r.sale?.invoiceNumber || '—',
+        customerName: r.customerName || r.customer?.name || 'Walk-in Customer',
+        customerPhone: r.customerPhone || r.customer?.phone || '',
+        returnDate: r.returnDate || r.createdAt || new Date().toISOString(),
+        totalRefundAmount: Number(r.totalRefundAmount ?? r.totalAmount ?? 0),
+        refundMethod: r.refundMethod || 'CASH',
+        processedBy: r.processedBy || 'Admin',
+        items: Array.isArray(r.items)
+          ? r.items.map((it: any) => ({
+              ...it,
+              medicineName: it.medicineName || it.medicine?.name || 'Medicine',
+              batchNumber: it.batchNumber || it.batch?.batchNumber || '—',
+              quantity: Number(it.quantity ?? 0),
+              unitPrice: Number(it.unitPrice ?? 0),
+              refundAmount: Number(it.refundAmount ?? it.totalAmount ?? 0),
+              reason: it.reason || it.returnReason || 'NOT_NEEDED',
+              restock: it.restock ?? it.condition === 'RESTOCKABLE',
+            }))
+          : [],
+      }));
     } catch {
       return this.getLocalData<ReturnInvoice[]>('medicare_returns', []);
     }
   }
 
   async createReturn(returnData: Partial<ReturnInvoice>): Promise<ReturnInvoice> {
+    const mappedRefundMethod =
+      returnData.refundMethod === 'CREDIT_NOTE'
+        ? 'CREDIT'
+        : returnData.refundMethod || 'CASH';
+
+    const dtoPayload = {
+      returnType: (returnData as any).returnType || 'CUSTOMER_SALE_RETURN',
+      ...(returnData.originalInvoiceId || (returnData as any).saleId
+        ? { saleId: (returnData as any).saleId || returnData.originalInvoiceId }
+        : {}),
+      ...((returnData as any).customerId ? { customerId: (returnData as any).customerId } : {}),
+      reason:
+        (returnData as any).reason ||
+        returnData.notes?.trim() ||
+        returnData.items?.[0]?.reason ||
+        'CUSTOMER_RETURN',
+      refundMethod: mappedRefundMethod,
+      ...(returnData.notes ? { notes: returnData.notes } : {}),
+      items: (returnData.items || []).map((item: any) => ({
+        medicineId: item.medicineId,
+        batchId: item.batchId,
+        ...(item.saleItemId ? { saleItemId: item.saleItemId } : {}),
+        quantity: Number(item.quantity || 0),
+        unitPrice: Number(item.unitPrice ?? item.sellingPrice ?? 0),
+        returnReason: item.returnReason || item.reason || 'NOT_NEEDED',
+        condition: item.condition || (item.restock === false ? 'DAMAGED' : 'RESTOCKABLE'),
+      })),
+    };
+
     try {
       return await this.request<ReturnInvoice>('/returns', {
         method: 'POST',
-        body: JSON.stringify(returnData),
+        body: JSON.stringify(dtoPayload),
       });
-    } catch {
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
       const returns = this.getLocalData<ReturnInvoice[]>('medicare_returns', []);
       const batches = this.getLocalData<Batch[]>('medicare_batches', INITIAL_BATCHES);
 
@@ -1322,14 +1408,27 @@ class ApiClient {
   }
 
   async recordCustomerPayment(customerId: string, amount: number, paymentMethod: string): Promise<any> {
-    const customers = this.getLocalData<Customer[]>('medicare_customers', INITIAL_CUSTOMERS);
-    const customer = customers.find(c => c.id === customerId);
-    if (customer) {
-      customer.outstandingBalance = Math.max(0, (customer.outstandingBalance || 0) - amount);
-      customer.currentCreditBalance = customer.outstandingBalance;
-      this.setLocalData('medicare_customers', customers);
+    try {
+      return await this.request<any>(`/customers/${customerId}/payment`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: Number(amount),
+          paymentMethod: paymentMethod || 'CASH',
+        }),
+      });
+    } catch (err: any) {
+      if (this.isBackendOnline) {
+        throw err;
+      }
+      const customers = this.getLocalData<Customer[]>('medicare_customers', INITIAL_CUSTOMERS);
+      const customer = customers.find(c => c.id === customerId);
+      if (customer) {
+        customer.outstandingBalance = Math.max(0, (customer.outstandingBalance || 0) - amount);
+        customer.currentCreditBalance = customer.outstandingBalance;
+        this.setLocalData('medicare_customers', customers);
+      }
+      return { success: true, customer };
     }
-    return { success: true, customer };
   }
 
   async createAdjustment(adj: any): Promise<StockAdjustment> {

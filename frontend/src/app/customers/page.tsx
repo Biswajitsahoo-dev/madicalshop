@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Users, Plus, Search, IndianRupee, FileText, CheckCircle2 } from 'lucide-react';
+import { Users, Plus, Search, IndianRupee, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { Customer } from '@/types';
@@ -13,20 +13,25 @@ export default function CustomersPage() {
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const initialFormState = {
     name: '',
     phone: '',
     email: '',
     address: '',
-    city: 'Bengaluru',
-    state: 'Karnataka',
+    city: '',
+    state: '',
     creditLimit: 5000,
-  });
+  };
+  const [formData, setFormData] = useState(initialFormState);
 
   // Repayment Modal
   const [repayModalOpen, setRepayModalOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [repayAmount, setRepayAmount] = useState<number>(0);
+  const [repaying, setRepaying] = useState(false);
+  const [repayError, setRepayError] = useState<string | null>(null);
 
   const loadCustomers = async () => {
     setLoading(true);
@@ -46,21 +51,18 @@ export default function CustomersPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    setSaving(true);
     try {
       await api.createCustomer(formData);
       setModalOpen(false);
-      setFormData({
-        name: '',
-        phone: '',
-        email: '',
-        address: '',
-        city: 'Bengaluru',
-        state: 'Karnataka',
-        creditLimit: 5000,
-      });
-      loadCustomers();
-    } catch (err) {
+      setFormData(initialFormState);
+      await loadCustomers();
+    } catch (err: any) {
       console.error(err);
+      setFormError(err?.message || 'Failed to save customer profile.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -68,13 +70,18 @@ export default function CustomersPage() {
     e.preventDefault();
     if (!selectedCustomer) return;
 
+    setRepayError(null);
+    setRepaying(true);
     try {
       await api.recordCustomerPayment(selectedCustomer.id, repayAmount, 'CASH');
       setRepayModalOpen(false);
       setSelectedCustomer(null);
-      loadCustomers();
-    } catch (err) {
+      await loadCustomers();
+    } catch (err: any) {
       console.error(err);
+      setRepayError(err?.message || 'Failed to record payment.');
+    } finally {
+      setRepaying(false);
     }
   };
 
@@ -201,6 +208,12 @@ export default function CustomersPage() {
             </div>
 
             <form onSubmit={handleCreate} className="space-y-3 text-xs">
+              {formError && (
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">Full Name *</label>
@@ -239,11 +252,12 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">City</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">City (Optional)</label>
                   <input
                     type="text"
                     value={formData.city}
                     onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    placeholder="e.g. Kolkata / Mumbai"
                     className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
                   />
                 </div>
@@ -269,9 +283,10 @@ export default function CustomersPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+                  disabled={saving}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold disabled:opacity-60"
                 >
-                  Save Profile
+                  {saving ? 'Saving...' : 'Save Profile'}
                 </button>
               </div>
             </form>
@@ -294,6 +309,12 @@ export default function CustomersPage() {
             </div>
 
             <form onSubmit={handleRepayment} className="space-y-3 text-xs">
+              {repayError && (
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{repayError}</span>
+                </div>
+              )}
               <div>
                 <span className="text-slate-500">Current Outstanding:</span>
                 <p className="text-lg font-bold text-rose-600">{formatCurrency(selectedCustomer.currentCreditBalance ?? 0)}</p>
@@ -303,6 +324,7 @@ export default function CustomersPage() {
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">Repayment Amount (₹) *</label>
                 <input
                   type="number"
+                  step="0.01"
                   min="1"
                   max={selectedCustomer.currentCreditBalance ?? 0}
                   required
@@ -322,9 +344,10 @@ export default function CustomersPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+                  disabled={repaying}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold disabled:opacity-60"
                 >
-                  Record Payment
+                  {repaying ? 'Recording...' : 'Record Payment'}
                 </button>
               </div>
             </form>

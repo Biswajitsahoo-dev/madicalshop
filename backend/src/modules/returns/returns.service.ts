@@ -181,6 +181,7 @@ export class ReturnsService {
       },
       orderBy: { returnDate: 'desc' },
       include: {
+        sale: { select: { id: true, invoiceNumber: true } },
         customer: { select: { id: true, name: true, phone: true } },
         supplier: { select: { id: true, name: true, phone: true } },
         items: {

@@ -233,6 +233,21 @@ export default function POSPage() {
       return;
     }
 
+    if (paymentMethod === 'CREDIT' && selectedCustomerId) {
+      const cust = customers.find((c) => c.id === selectedCustomerId);
+      if (cust) {
+        const currentOutstanding = Number(cust.outstandingBalance ?? cust.currentCreditBalance ?? 0);
+        const creditLimit = Number(cust.creditLimit ?? 0);
+        if (currentOutstanding + grandTotal > creditLimit) {
+          const available = Math.max(0, creditLimit - currentOutstanding);
+          setErrorMsg(
+            `Credit limit exceeded for ${cust.name}. Limit: ${formatCurrency(creditLimit)}, Outstanding: ${formatCurrency(currentOutstanding)}, Available: ${formatCurrency(available)}.`
+          );
+          return;
+        }
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const sale = await api.createSale({
